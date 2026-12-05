@@ -1,0 +1,20 @@
+{
+  "resources": [
+    {"skill": "Python", "title": "The Python Tutorial", "provider": "Python Software Foundation", "url": "https://docs.python.org/3/tutorial/", "difficulty": "beginner", "type": "documentation", "verified": true},
+    {"skill": "Git", "title": "Git Book", "provider": "Git Project", "url": "https://git-scm.com/book/en/v2", "difficulty": "beginner", "type": "book", "verified": true},
+    {"skill": "Machine Learning", "title": "Machine Learning Specialization", "provider": "DeepLearning.AI / Stanford Online", "url": "https://www.coursera.org/specializations/machine-learning-introduction", "difficulty": "beginner", "type": "course", "verified": true},
+    {"skill": "Deep Learning", "title": "Deep Learning Specialization", "provider": "DeepLearning.AI", "url": "https://www.deeplearning.ai/courses/deep-learning-specialization/", "difficulty": "intermediate", "type": "course", "verified": true},
+    {"skill": "PyTorch", "title": "Learn the Basics", "provider": "PyTorch", "url": "https://pytorch.org/tutorials/beginner/basics/intro.html", "difficulty": "beginner", "type": "tutorial", "verified": true},
+    {"skill": "LLM Applications", "title": "Hugging Face NLP Course", "provider": "Hugging Face", "url": "https://huggingface.co/learn/nlp-course/", "difficulty": "intermediate", "type": "course", "verified": true},
+    {"skill": "Docker", "title": "Docker Get Started", "provider": "Docker", "url": "https://docs.docker.com/get-started/", "difficulty": "beginner", "type": "documentation", "verified": true},
+    {"skill": "Model Deployment", "title": "Deploying ML Models", "provider": "FastAPI", "url": "https://fastapi.tiangolo.com/tutorial/", "difficulty": "intermediate", "type": "documentation", "verified": true},
+    {"skill": "SQL", "title": "SQLBolt", "provider": "SQLBolt", "url": "https://sqlbolt.com/", "difficulty": "beginner", "type": "interactive tutorial", "verified": true},
+    {"skill": "Statistics", "title": "OpenIntro Statistics", "provider": "OpenIntro", "url": "https://www.openintro.org/book/os/", "difficulty": "beginner", "type": "textbook", "verified": true},
+    {"skill": "Pandas", "title": "Getting Started Tutorials", "provider": "pandas", "url": "https://pandas.pydata.org/docs/getting_started/intro_tutorials/", "difficulty": "beginner", "type": "documentation", "verified": true},
+    {"skill": "NumPy", "title": "NumPy Learn", "provider": "NumPy", "url": "https://numpy.org/learn/", "difficulty": "beginner", "type": "tutorial", "verified": true},
+    {"skill": "Data Visualization", "title": "Visualization with Python", "provider": "Matplotlib", "url": "https://matplotlib.org/stable/tutorials/", "difficulty": "beginner", "type": "tutorial", "verified": true},
+    {"skill": "Excel", "title": "Excel Help & Learning", "provider": "Microsoft", "url": "https://support.microsoft.com/en-us/excel", "difficulty": "beginner", "type": "documentation", "verified": true},
+    {"skill": "Power BI", "title": "Power BI Learning", "provider": "Microsoft Learn", "url": "https://learn.microsoft.com/en-us/training/powerplatform/power-bi/", "difficulty": "beginner", "type": "learning path", "verified": true},
+    {"skill": "Data Cleaning", "title": "Data Cleaning", "provider": "Kaggle Learn", "url": "https://www.kaggle.com/learn/data-cleaning", "difficulty": "beginner", "type": "course", "verified": true}
+  ]
+}

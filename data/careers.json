@@ -1,0 +1,31 @@
+{
+  "careers": [
+    {
+      "title": "AI Engineer",
+      "description": "Builds software systems that use machine learning and AI models.",
+      "required_skills": ["Python", "Git", "Machine Learning", "Deep Learning", "PyTorch", "LLM Applications", "Docker", "Model Deployment"],
+      "skill_categories": {"foundations": ["Python", "Git"], "machine_learning": ["Machine Learning", "Deep Learning", "PyTorch"], "applied_ai": ["LLM Applications"], "engineering": ["Docker", "Model Deployment"]},
+      "skill_priorities": {"Python": "high", "Git": "medium", "Machine Learning": "high", "Deep Learning": "high", "PyTorch": "medium", "LLM Applications": "medium", "Docker": "medium", "Model Deployment": "medium"},
+      "skill_prerequisites": {"Machine Learning": ["Python"], "Deep Learning": ["Machine Learning"], "PyTorch": ["Python", "Machine Learning"], "LLM Applications": ["Python"], "Docker": ["Git"], "Model Deployment": ["Python", "Docker"]},
+      "recommended_learning_order": ["Python", "Git", "Machine Learning", "Deep Learning", "PyTorch", "LLM Applications", "Docker", "Model Deployment"]
+    },
+    {
+      "title": "Data Scientist",
+      "description": "Uses statistics, programming, and machine learning to find patterns and support decisions.",
+      "required_skills": ["Python", "SQL", "Statistics", "Pandas", "NumPy", "Machine Learning", "Data Visualization"],
+      "skill_categories": {"programming": ["Python", "SQL"], "analysis": ["Statistics", "Pandas", "NumPy"], "modeling": ["Machine Learning"], "communication": ["Data Visualization"]},
+      "skill_priorities": {"Python": "high", "SQL": "high", "Statistics": "high", "Pandas": "high", "NumPy": "medium", "Machine Learning": "medium", "Data Visualization": "medium"},
+      "skill_prerequisites": {"Pandas": ["Python"], "NumPy": ["Python"], "Machine Learning": ["Statistics", "Python"]},
+      "recommended_learning_order": ["Python", "SQL", "Statistics", "NumPy", "Pandas", "Data Visualization", "Machine Learning"]
+    },
+    {
+      "title": "Data Analyst",
+      "description": "Prepares and explores data, then communicates useful findings with reports and visualizations.",
+      "required_skills": ["Excel", "SQL", "Python", "Statistics", "Power BI", "Data Visualization", "Data Cleaning"],
+      "skill_categories": {"spreadsheet": ["Excel"], "programming": ["SQL", "Python"], "analysis": ["Statistics", "Data Cleaning"], "communication": ["Power BI", "Data Visualization"]},
+      "skill_priorities": {"Excel": "high", "SQL": "high", "Python": "medium", "Statistics": "medium", "Power BI": "high", "Data Visualization": "high", "Data Cleaning": "high"},
+      "skill_prerequisites": {"Data Visualization": ["Statistics"], "Power BI": ["Data Cleaning"], "Data Cleaning": ["Excel", "SQL"]},
+      "recommended_learning_order": ["Excel", "SQL", "Data Cleaning", "Statistics", "Data Visualization", "Power BI", "Python"]
+    }
+  ]
+}
