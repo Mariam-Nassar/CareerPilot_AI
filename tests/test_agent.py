@@ -37,7 +37,7 @@ def test_agent_and_custom_tool_schemas_build():
     assert GEMINI_API_BASE_URL.endswith("/v1beta/openai/")
     assert {tool.name for tool in agent.tools} == {
         "analyze_skills_tool", "calculate_match_tool",
-        "generate_roadmap_tool", "recommend_resources_tool",
+        "generate_roadmap_tool", "recommend_resources_tool", "search_career_knowledge",
     }
     for tool in agent.tools:
         assert tool.is_enabled is True
@@ -46,6 +46,9 @@ def test_agent_and_custom_tool_schemas_build():
         assert set(tool.params_json_schema["required"]) == set(tool.params_json_schema["properties"])
     assert mcp_server.tool_filter == {"allowed_tool_names": ["read_text_file"]}
     assert mcp_server.cache_tools_list is True
+    from agent import INSTRUCTIONS
+    assert "exact document title" in INSTRUCTIONS
+    assert "do not cite links from previous turns" in INSTRUCTIONS
 
 
 def test_diagnostic_redacts_gemini_credentials(monkeypatch):

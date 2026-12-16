@@ -1,15 +1,20 @@
-"""Terminal entry point for CareerPilot AI."""
+"""Terminal entry point for CareerPilot AI with local persistent memory."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import sys
 import traceback
+from typing import Any
 
-from config import GEMINI_MODEL, SUPPORTED_EXPERIENCE_LEVELS, api_key_status, get_career
 from agent import build_agent, create_filesystem_server
+from config import (CAREERPILOT_DB_PATH, CAREERPILOT_HISTORY_LIMIT, GEMINI_MODEL,
+                    SUPPORTED_EXPERIENCE_LEVELS, api_key_status, get_career)
+from memory_store import MemoryStore, RecordNotFound, StorageUnavailable
+from tools import analyze_skills, calculate_match, generate_roadmap, normalize_skill
 
 logger = logging.getLogger("careerpilot")
 
@@ -18,10 +23,128 @@ def _ask(prompt: str) -> str:
     return input(prompt).strip()
 
 
-def _safe_result_summary(tool_name: str, result: object) -> str:
-    """Summarize a tool result without logging full contents or request data."""
-    import json
+def _sanitize_error_text(value: str) -> str:
+    secret = os.getenv("GEMINI_API_KEY", "").strip()
+    if secret:
+        value = value.replace(secret, "[REDACTED]")
+    value = re.sub(r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+", r"\1[REDACTED]", value)
+    value = re.sub(r"(?i)(api[_-]?key\s*[:=]\s*)\S+", r"\1[REDACTED]", value)
+    return re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[REDACTED]", value)
 
+
+def _choose_profile(store: MemoryStore) -> dict[str, Any] | None:
+    profiles = store.list_profiles()
+    print("\nCareerPilot profiles (local selector only; this is not account authentication):")
+    for index, profile in enumerate(profiles, 1):
+        print(f"  {index}. {profile['target_career']} · {profile['experience_level'].title()} · {len(profile['current_skills'])} skills · {profile['profile_id'][:8]}")
+    print("  N. Create a new profile")
+    choice = _ask("Choose a profile or N: ")
+    if choice.casefold() == "n":
+        return _create_profile(store)
+    if choice.isdigit() and 1 <= int(choice) <= len(profiles):
+        return profiles[int(choice) - 1]
+    print("No profile selected.")
+    return None
+
+
+def _create_profile(store: MemoryStore) -> dict[str, Any] | None:
+    career = _ask("Target career (AI Engineer, Data Scientist, Data Analyst): ")
+    skills_text = _ask("Current skills, comma-separated (or Enter for none): ")
+    experience = _ask("Experience level (Beginner, Intermediate, Advanced): ")
+    try:
+        return store.create_profile(career, [x.strip() for x in skills_text.split(",") if x.strip()], experience)
+    except ValueError as exc:
+        print(f"Profile not created: {exc}")
+        return None
+
+
+def _deterministic_roadmap(profile: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    career = get_career(profile["target_career"])
+    assert career is not None
+    analysis = analyze_skills(profile["current_skills"], career["required_skills"])
+    coverage = calculate_match(analysis["matched_skills"], analysis["total_required_skills"])
+    roadmap = generate_roadmap(analysis["missing_skills"], profile["experience_level"],
+                               career["skill_priorities"], career["skill_prerequisites"])
+    return analysis, coverage, roadmap
+
+
+def _print_roadmap(roadmap: dict[str, Any] | None) -> None:
+    if not roadmap:
+        print("No saved roadmap yet. Generate one from the menu first.")
+        return
+    print(f"\nSaved roadmap: {roadmap['target_career']} · {roadmap['coverage_percent']:.1f}% curated skill coverage")
+    print(f"Matched: {', '.join(roadmap['matched_skills']) or 'None'}")
+    print(f"Missing: {', '.join(roadmap['missing_skills']) or 'None'}")
+    if not roadmap["steps"]:
+        print("All curated starter skills are currently matched; no learning steps are pending.")
+    for step in roadmap["steps"]:
+        prereqs = ", ".join(step["prerequisites"]) or "None listed"
+        print(f"{step['step_number']}. {step['skill']} [{step['priority']}; {step['status']}] — prerequisites: {prereqs}")
+        print(f"   Objective: {step['objective']}\n   Activity: {step['practice_activity']}")
+        for resource in step["resources"]:
+            if isinstance(resource, dict) and resource.get("url"):
+                print(f"   Resource: {resource.get('title', resource['url'])} — {resource['url']}")
+
+
+def _render_menu(profile: dict[str, Any]) -> None:
+    print(f"\nActive profile: {profile['target_career']} · {profile['experience_level'].title()} · {profile['profile_id'][:8]}")
+    print("1. Generate or refresh career analysis and saved roadmap")
+    print("2. View saved roadmap")
+    print("3. Update learning progress")
+    print("4. AI chat (restores saved conversation after restart)")
+    print("5. Update profile")
+    print("6. Switch profile")
+    print("7. Delete profile (confirmation required)")
+    print("8. Exit")
+
+
+def _update_progress(store: MemoryStore, profile: dict[str, Any]) -> dict[str, Any]:
+    profile_id = profile["profile_id"]
+    roadmap = store.get_roadmap(profile_id)
+    if not roadmap or not roadmap["steps"]:
+        print("There is no active roadmap step to update.")
+        return profile
+    for step in roadmap["steps"]:
+        print(f"{step['step_number']}. {step['skill']} [{step['status']}]")
+    selection = _ask("Enter a step number: ")
+    if not selection.isdigit() or not 1 <= int(selection) <= len(roadmap["steps"]):
+        print("Choose a listed step number.")
+        return profile
+    step = roadmap["steps"][int(selection) - 1]
+    status = _ask("Status (not_started, in_progress, completed): ").casefold()
+    confirm = False
+    if status == "completed":
+        confirm = _ask(f"Have you independently acquired {step['skill']} and want it added to your current skills? (y/N): ").casefold() == "y"
+    try:
+        store.update_progress(profile_id, step["skill"], status, confirm_acquired=confirm)
+        if confirm:
+            profile = store.get_profile(profile_id)
+            analysis, coverage, _ = _deterministic_roadmap(profile)
+            print(f"Confirmed skill added. Curated-list coverage recalculated: {coverage['match_percentage']:.1f}% ({len(analysis['matched_skills'])}/{analysis['total_required_skills']}).")
+        else:
+            print("Progress saved. Resource completion alone does not establish skill competence.")
+    except (ValueError, RecordNotFound, StorageUnavailable) as exc:
+        print(f"Progress was not updated: {exc}")
+        return profile
+    return store.get_profile(profile_id)
+
+
+def _update_profile(store: MemoryStore, profile: dict[str, Any]) -> dict[str, Any]:
+    career = _ask(f"Target career [{profile['target_career']}]: ") or None
+    skills_text = _ask(f"Current skills, comma-separated [{', '.join(profile['current_skills'])}]: ")
+    experience = _ask(f"Experience level [{profile['experience_level'].title()}]: ") or None
+    skills = [x.strip() for x in skills_text.split(",") if x.strip()] if skills_text else None
+    try:
+        updated = store.update_profile(profile["profile_id"], career=career, skills=skills, experience=experience)
+        print("Profile updated. Generate a new roadmap to reflect changed goals or skills; existing roadmaps remain saved.")
+        return updated
+    except (ValueError, RecordNotFound, StorageUnavailable) as exc:
+        print(f"Profile was not updated: {exc}")
+        return profile
+
+
+def _safe_result_summary(tool_name: str, result: object) -> str:
+    import json
     if isinstance(result, str):
         try:
             value = json.loads(result)
@@ -39,165 +162,257 @@ def _safe_result_summary(tool_name: str, result: object) -> str:
         return f"roadmap_steps={len(value.get('steps', []))}"
     if tool_name == "recommend_resources_tool":
         return f"resource_groups={len(value.get('resources_by_skill', []))}"
-    if tool_name in {"read_text_file", "read_file"}:
-        return "career file contents received"
-    return f"keys={','.join(sorted(str(key) for key in value.keys())[:8])}"
+    return "result received"
 
 
-def _sanitize_error_text(value: str) -> str:
-    """Remove credentials and authorization values from diagnostics."""
-    import os
+def _debug_hooks() -> Any:
+    from agents import RunHooks
 
-    secret = os.getenv("GEMINI_API_KEY", "").strip()
-    if secret:
-        value = value.replace(secret, "[REDACTED]")
-    value = re.sub(r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+", r"\1[REDACTED]", value)
-    value = re.sub(r"(?i)(api[_-]?key\s*[:=]\s*)\S+", r"\1[REDACTED]", value)
-    value = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[REDACTED]", value)
-    return value
+    class CareerPilotDebugHooks(RunHooks):
+        async def on_agent_start(self, context, agent) -> None:
+            logger.info("Agent run started: %s", agent.name)
+
+        async def on_llm_start(self, context, agent, system_prompt, input_items) -> None:
+            context.context["careerpilot_turn"] = context.context.get("careerpilot_turn", 0) + 1
+            logger.info("Agent execution turn %s: requesting model response", context.context["careerpilot_turn"])
+
+        async def on_llm_end(self, context, agent, response) -> None:
+            for item in getattr(response, "output", []):
+                item_type = getattr(item, "type", None)
+                if item_type in {"function_call", "mcp_call"}:
+                    name = getattr(item, "name", None) or getattr(item, "tool_name", "unknown")
+                    logger.info("Gemini returned tool call %s", name)
+
+        async def on_tool_start(self, context, agent, tool) -> None:
+            logger.info("Turn %s tool call: %s", context.context.get("careerpilot_turn", "?"), getattr(tool, "name", type(tool).__name__))
+
+        async def on_tool_end(self, context, agent, tool, result) -> None:
+            name = getattr(tool, "name", type(tool).__name__)
+            logger.info("Tool result received: %s (%s)", name, _safe_result_summary(name, result))
+
+        async def on_agent_end(self, context, agent, output) -> None:
+            logger.info("Final response generated by %s", agent.name)
+
+    return CareerPilotDebugHooks()
 
 
-def _tool_call_ids(items: object, *, outputs: bool) -> set[str]:
-    """Extract internal tool IDs from SDK input/output items for matching checks."""
-    found: set[str] = set()
-    for item in items if isinstance(items, (list, tuple)) else []:
-        if isinstance(item, dict):
-            kind = item.get("type")
-            call_id = item.get("call_id") if outputs or kind in {"function_call_output", "mcp_call_output"} else None
+async def _chat_turn(store: MemoryStore, profile: dict[str, Any], conversation_id: str,
+                     agent: Any, runner: Any, hooks: Any, prompt: str) -> str:
+    user_message_id = store.add_user_message(profile["profile_id"], conversation_id, prompt)
+    history = store.get_history(profile["profile_id"], conversation_id, CAREERPILOT_HISTORY_LIMIT)
+    progress = store.progress_summary(profile["profile_id"])
+    # Saved history contains only complete user/assistant text messages, never SDK tool items.
+    context_text = ("Stored profile (memory): " + repr({"career": profile["target_career"], "skills": profile["current_skills"],
+                   "experience": profile["experience_level"]}) + "\n" +
+                    "Recent completed conversation (stored memory):\n" +
+                    "\n".join(f"{item['role']}: {item['content']}" for item in history) + "\n" +
+                    f"Stored roadmap progress (memory): {progress['completed']} of {progress['total']} steps completed; "
+                    f"{progress['percent']:.1f}% of the saved roadmap. This is learner-reported progress, not proof of competence.\n" +
+                    "Current user message: " + prompt)
+    try:
+        result = await runner.run(agent, context_text, context={}, max_turns=12, hooks=hooks)
+        output = str(result.final_output)
+        store.complete_turn(profile["profile_id"], conversation_id, user_message_id, output)
+        return output
+    except Exception:
+        store.fail_turn(profile["profile_id"], conversation_id, user_message_id)
+        raise
+
+
+def _next_roadmap_recommendation(store: MemoryStore, profile: dict[str, Any]) -> str:
+    """Choose the first incomplete roadmap step whose prerequisites are satisfied."""
+    profile_id = profile["profile_id"]
+    roadmap = store.get_roadmap(profile_id)
+    current_skills = profile["current_skills"]
+    if roadmap is None:
+        return "There is no saved roadmap for this profile yet. Generate a career analysis to create one."
+
+    steps = roadmap["steps"]
+    completed = {normalize_skill(step["skill"]) for step in steps if step["status"] == "completed"}
+    if not steps:
+        return ("The saved roadmap has no incomplete learning steps. Its recorded curated-skill coverage is "
+                f"{roadmap['coverage_percent']:.1f}%. Current profile skills: "
+                f"{', '.join(current_skills) if current_skills else 'none recorded'}.")
+    if steps and all(step["status"] == "completed" for step in steps):
+        return (f"You have completed all {len(steps)} steps in the saved roadmap. Your current skills are "
+                f"{', '.join(current_skills) if current_skills else 'none recorded'}; completed roadmap steps are "
+                "tracked separately and do not automatically establish skill competence.")
+
+    current = {normalize_skill(skill) for skill in current_skills}
+    for step in steps:  # roadmap order is the deterministic tie-breaker
+        if step["status"] == "completed":
+            continue
+        prerequisites = step["prerequisites"]
+        unmet = [name for name in prerequisites
+                 if normalize_skill(name) not in current and normalize_skill(name) not in completed]
+        if unmet:
+            continue
+        satisfied_by_current = [name for name in prerequisites if normalize_skill(name) in current]
+        satisfied_by_progress = [name for name in prerequisites if normalize_skill(name) in completed]
+        reasons = []
+        if satisfied_by_current:
+            reasons.append("prerequisite skills recorded in your current profile: " + ", ".join(satisfied_by_current))
+        if satisfied_by_progress:
+            reasons.append("prerequisites completed as roadmap steps: " + ", ".join(satisfied_by_progress))
+        reason = "; ".join(reasons) if reasons else "it is the first eligible incomplete step in your saved roadmap order"
+        answer = [f"Recommended next skill: {step['skill']}.", f"Why: {reason}.",
+                  f"Learning objective: {step['objective']}"]
+        resources = step["resources"]
+        if resources:
+            resource = resources[0]
+            if isinstance(resource, dict) and resource.get("url"):
+                answer.append(f"Saved resource: {resource.get('title', 'Resource')} — {resource['url']}")
+            else:
+                answer.append("No source link is saved for this step.")
         else:
-            kind = getattr(item, "type", None)
-            call_id = getattr(item, "call_id", None) if outputs or kind in {"function_call_output", "mcp_call_output"} else None
-        if call_id:
-            found.add(str(call_id))
-    return found
+            answer.append("No resource is saved for this step.")
+        answer.append(f"Current skills on your profile: {', '.join(current_skills) if current_skills else 'none recorded'}.")
+        done_names = [step["skill"] for step in steps if step["status"] == "completed"]
+        answer.append(f"Completed roadmap steps: {', '.join(done_names) if done_names else 'none'}.")
+        answer.append("These are separate records; completing a roadmap step does not automatically add it to current skills.")
+        return "\n".join(answer)
+
+    blocked = [step for step in steps if step["status"] != "completed"]
+    unmet = ([name for name in blocked[0].get("prerequisites", [])
+              if normalize_skill(name) not in current and normalize_skill(name) not in completed]
+             if blocked else [])
+    return ("The saved roadmap has incomplete steps, but none is currently eligible because prerequisite skills "
+            f"are not recorded as current skills or completed roadmap steps. First listed prerequisite(s): {', '.join(unmet) or 'not available'}. "
+            "Update prerequisite progress or profile skills, then ask again.")
+
+
+def _memory_chat_answer(store: MemoryStore, profile: dict[str, Any], prompt: str) -> str | None:
+    """Handle narrow questions answerable from local memory without a model call."""
+    text = prompt.casefold()
+    next_question = (
+        "next" in text and any(term in text for term in ("learn", "study", "skill", "step", "focus", "work on"))
+    ) or bool(re.search(r"\bwhat should i learn\b", text) and "progress" in text)
+    needs_knowledge = bool(re.search(
+        r"\b(explain|examples?|in practice|real[- ]world|industry|teach me|what is|how does|how can)\b", text
+    ))
+    if next_question and not needs_knowledge:
+        return _next_roadmap_recommendation(store, profile)
+
+    numeric_progress = bool(re.search(
+        r"\b(how many .*?(?:step|skill).*?(?:complete|finish)|(?:progress|roadmap)\s+(?:percentage|percent|summary)|"
+        r"show (?:me )?(?:my )?progress|how far along|what is my progress|what's my progress|"
+        r"(?:completed|finished) steps?\s*\??)\b", text
+    ))
+    if numeric_progress:
+        summary = store.progress_summary(profile["profile_id"])
+        return (f"Saved progress: {summary['completed']} of {summary['total']} roadmap steps completed "
+                f"({summary['percent']:.1f}%). This is learner-reported learning progress, not a measure of competence.")
+    return None
+
+
+def _save_local_chat_answer(store: MemoryStore, profile: dict[str, Any], conversation_id: str,
+                            prompt: str, answer: str) -> None:
+    user_message_id = store.add_user_message(profile["profile_id"], conversation_id, prompt)
+    store.complete_turn(profile["profile_id"], conversation_id, user_message_id, answer)
 
 
 async def run() -> int:
-    """Collect a profile and run a conversational agent session."""
     if not logger.handlers:
         handler = logging.StreamHandler()
         handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
         logger.addHandler(handler)
         logger.setLevel(logging.INFO)
-    print("Welcome to CareerPilot AI\n")
-    careers = ["AI Engineer", "Data Scientist", "Data Analyst"]
-    print("Supported careers: " + ", ".join(careers))
-    career_title = _ask("Enter your target career: ")
-    career = get_career(career_title)
-    if career is None:
-        print("Please choose one of: " + ", ".join(careers))
-        return 2
-    skills = _ask("Enter your current skills (comma-separated; press Enter for none): ")
-    experience = _ask("Enter your experience level (Beginner, Intermediate, Advanced): ")
-    if experience.casefold() not in SUPPORTED_EXPERIENCE_LEVELS:
-        print("Please choose Beginner, Intermediate, or Advanced.")
-        return 2
-    key_status = api_key_status()
-    if key_status == "missing":
-        print("GEMINI_API_KEY is missing. Add it to a local .env file before starting an AI session.")
-        return 2
-    if key_status == "placeholder":
-        print("GEMINI_API_KEY still contains the example placeholder. Replace it with a valid key in .env.")
-        return 2
+    print("Welcome to CareerPilot AI — local anonymous profiles and learning memory\n")
     try:
-        from agents import Runner
-    except ImportError:
-        print("Required Gemini/Agents SDK packages are missing. Install dependencies with: python -m pip install -r requirements.txt")
+        store = MemoryStore(CAREERPILOT_DB_PATH)
+    except StorageUnavailable as exc:
+        print(f"Memory database error: {exc}", file=sys.stderr)
         return 2
-    user_skills = [skill.strip() for skill in skills.split(",") if skill.strip()]
-    server = create_filesystem_server()
-    try:
-        from agents import RunHooks, Runner
-
-        class CareerPilotDebugHooks(RunHooks):
-            """Log safe turn and tool metadata without inputs or credentials."""
-
-            async def on_agent_start(self, context, agent) -> None:
-                logger.info("Agent run started: %s", agent.name)
-
-            async def on_llm_start(self, context, agent, system_prompt, input_items) -> None:
-                context.context.setdefault("careerpilot_turn", 0)
-                context.context["careerpilot_turn"] += 1
-                logger.info("Agent execution turn %s: requesting model response", context.context["careerpilot_turn"])
-                result_ids = _tool_call_ids(input_items, outputs=False)
-                expected_ids = context.context.pop("careerpilot_pending_tool_ids", set())
-                if result_ids or expected_ids:
-                    logger.info("Preceding Gemini tool call IDs are present in history: %s",
-                                bool(result_ids) and expected_ids.issubset(result_ids))
-
-            async def on_llm_end(self, context, agent, response) -> None:
-                pending = set()
-                for item in getattr(response, "output", []):
-                    item_type = getattr(item, "type", None)
-                    if item_type in {"function_call", "mcp_call"}:
-                        call_id = getattr(item, "call_id", None)
-                        if call_id:
-                            pending.add(str(call_id))
-                        name = getattr(item, "name", None) or getattr(item, "tool_name", "unknown")
-                        raw_arguments = getattr(item, "arguments", None)
+    profile = _choose_profile(store)
+    if profile is None:
+        print("No active profile. Goodbye.")
+        return 0
+    conversation_id = store.latest_conversation(profile["profile_id"])
+    while True:
+        _render_menu(profile)
+        choice = _ask("Select 1–8: ")
+        if choice == "1":
+            try:
+                analysis, coverage, roadmap = _deterministic_roadmap(profile)
+                roadmap_id = store.save_roadmap(profile["profile_id"], profile["target_career"], profile["experience_level"],
+                                                 coverage["match_percentage"], analysis["matched_skills"],
+                                                 analysis["missing_skills"], roadmap)
+                print(f"Deterministic analysis saved (roadmap {roadmap_id[:8]}). Coverage is curated-list coverage, not ability.")
+                _print_roadmap(store.get_roadmap(profile["profile_id"]))
+                if api_key_status() == "configured":
+                    run_ai = _ask("Ask Gemini to explain this analysis? (y/N): ").casefold() == "y"
+                    if run_ai:
                         try:
-                            argument_keys = sorted(__import__("json").loads(raw_arguments).keys()) if raw_arguments else []
-                        except (ValueError, TypeError, AttributeError):
-                            argument_keys = []
-                        logger.info("Gemini returned tool call %s; call_id=%s; argument keys=%s",
-                                    name, call_id or "<missing>", argument_keys)
-                context.context["careerpilot_pending_tool_ids"] = pending
-
-            async def on_tool_start(self, context, agent, tool) -> None:
-                turn = getattr(context, "turn_number", "unknown")
-                tool_name = getattr(tool, "name", type(tool).__name__)
-                seen = context.context.setdefault("careerpilot_tool_calls", {})
-                seen[tool_name] = seen.get(tool_name, 0) + 1
-                repeat = " (repeat call)" if seen[tool_name] > 1 else ""
-                turn = context.context.get("careerpilot_turn", "unknown")
-                logger.info("Turn %s tool call: %s%s", turn, tool_name, repeat)
-                if seen[tool_name] == 2:
-                    logger.warning("Tool %s has been called more than once in this run", tool_name)
-
-            async def on_tool_end(self, context, agent, tool, result) -> None:
-                tool_name = getattr(tool, "name", type(tool).__name__)
-                logger.info("Tool result received: %s (%s)", tool_name, _safe_result_summary(tool_name, result))
-
-            async def on_agent_end(self, context, agent, output) -> None:
-                seen = context.context.get("careerpilot_tool_calls", {})
-                logger.info("Tool call summary: %s", seen)
-                logger.info("Final response generated by %s", agent.name)
-
-        hooks = CareerPilotDebugHooks()
-        async with server:
-            agent = build_agent(server)
-            print(f"Using Gemini model: {GEMINI_MODEL}")
-            prompt = (f"Target career: {career['title']}\nCurrent skills: {user_skills}\n"
-                      f"Experience level: {experience.title()}\n"
-                      "Retrieve the career entry from data/careers.json with MCP, then use all appropriate Python tools. "
-                      "Present the results with the requested profile summary and roadmap.")
-            result = await Runner.run(agent, prompt, context={}, max_turns=12, hooks=hooks)
-            print("\n" + result.final_output)
-            print("\nAsk a follow-up question, or type 'exit' to quit.")
-            while True:
-                message = _ask("\nYou: ")
-                if message.casefold() in {"exit", "quit"}:
-                    break
-                if not message:
+                            from agents import Runner
+                            server = create_filesystem_server()
+                            async with server:
+                                agent = build_agent(server)
+                                prompt = (f"Target career: {profile['target_career']}\nCurrent skills: {profile['current_skills']}\n"
+                                          f"Experience level: {profile['experience_level'].title()}\n"
+                                          "Read the career catalog with MCP and run the established Python analysis tools once each, then explain clearly.")
+                                result = await Runner.run(agent, prompt, context={}, max_turns=12, hooks=_debug_hooks())
+                                print("\n" + str(result.final_output))
+                        except Exception as exc:
+                            print(f"AI explanation unavailable; deterministic results are saved. ({type(exc).__name__}: {_sanitize_error_text(str(exc))})")
+                else:
+                    print("Gemini is not configured; deterministic analysis and roadmap are still available.")
+            except (ValueError, StorageUnavailable, RecordNotFound) as exc:
+                print(f"Could not save analysis: {exc}")
+        elif choice == "2":
+            _print_roadmap(store.get_roadmap(profile["profile_id"]))
+        elif choice == "3":
+            profile = _update_progress(store, profile)
+        elif choice == "4":
+            prompt = _ask("You: ")
+            if not prompt:
+                continue
+            try:
+                answer = _memory_chat_answer(store, profile, prompt)
+                if answer is not None:
+                    _save_local_chat_answer(store, profile, conversation_id, prompt, answer)
+                    print(f"\nCareerPilot: {answer}")
                     continue
-                follow_up_input = result.to_input_list() + [{"role": "user", "content": message}]
-                result = await Runner.run(agent, follow_up_input, context={}, max_turns=12, hooks=hooks)
-                print(f"\nCareerPilot: {result.final_output}")
-    except Exception as exc:  # Surface the original diagnostic, redacting only credential material.
-        try:
-            from agents import MaxTurnsExceeded
-            if isinstance(exc, MaxTurnsExceeded):
-                logger.error("Agent run reached the configured 12-turn limit")
-        except ImportError:
-            pass
-        safe_message = _sanitize_error_text(str(exc))
-        safe_traceback = _sanitize_error_text("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
-        logger.error("Unhandled %s: %s", type(exc).__name__, safe_message)
-        logger.error("Sanitized traceback:\n%s", safe_traceback)
-        print(f"CareerPilot error ({type(exc).__name__}): {safe_message}", file=sys.stderr)
-        print("Check internet access, Node.js/npm, the package command, GEMINI_MODEL, and your Gemini API key, then retry.", file=sys.stderr)
-        return 1
-    return 0
+            except (RecordNotFound, StorageUnavailable, ValueError) as exc:
+                print(f"Could not load saved memory: {exc}")
+                continue
+            if api_key_status() != "configured":
+                print("Gemini is not configured. Set GEMINI_API_KEY in the ignored local .env file to use AI chat.")
+                continue
+            try:
+                from agents import Runner
+                server = create_filesystem_server()
+                async with server:
+                    agent = build_agent(server)
+                    answer = await _chat_turn(store, profile, conversation_id, agent, Runner, _debug_hooks(), prompt)
+                    print(f"\nCareerPilot: {answer}")
+            except Exception as exc:
+                print(f"Chat turn failed; it was marked incomplete and can be retried. ({type(exc).__name__}: {_sanitize_error_text(str(exc))})")
+        elif choice == "5":
+            profile = _update_profile(store, profile)
+        elif choice == "6":
+            profile = _choose_profile(store)
+            if profile is None:
+                print("Keeping the current profile.")
+            else:
+                conversation_id = store.latest_conversation(profile["profile_id"])
+        elif choice == "7":
+            if _ask(f"Delete profile {profile['profile_id'][:8]} and its saved data permanently? Type DELETE to confirm: ") == "DELETE":
+                try:
+                    store.delete_profile(profile["profile_id"])
+                    print("Profile and its saved data deleted.")
+                    profile = _choose_profile(store)
+                    if profile is None:
+                        return 0
+                    conversation_id = store.latest_conversation(profile["profile_id"])
+                except (RecordNotFound, StorageUnavailable) as exc:
+                    print(f"Profile was not deleted: {exc}")
+            else:
+                print("Deletion cancelled.")
+        elif choice == "8":
+            print("Goodbye.")
+            return 0
+        else:
+            print("Choose a menu item from 1 to 8.")
 
 
 if __name__ == "__main__":

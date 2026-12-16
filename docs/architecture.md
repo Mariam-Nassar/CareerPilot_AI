@@ -5,6 +5,8 @@
 ```mermaid
 flowchart TD
   User[User in terminal] --> Main[main.py profile and chat loop]
+  Main --> DB[(SQLite memory store)]
+  DB --> Profile[Profiles, chat, roadmaps, progress]
   Main --> Agent[Single CareerPilot Agent]
   Agent --> MCP[Filesystem MCP stdio server]
   MCP --> CareerJSON[(data/careers.json read-only)]
@@ -12,6 +14,9 @@ flowchart TD
   Agent --> Match[calculate_match Python tool]
   Agent --> Roadmap[generate_roadmap Python tool]
   Agent --> Resources[recommend_resources Python tool]
+  Agent --> RAG[search_career_knowledge tool]
+  RAG --> Chroma[(Persistent ChromaDB)]
+  Chroma --> Guides[data/knowledge Markdown]
   Roadmap --> ResourcesJSON[(data/resources.json)]
   Resources --> ResourcesJSON
   Agent --> Main --> User
@@ -19,23 +24,30 @@ flowchart TD
 
 ## Agent workflow
 
-1. The terminal validates one supported career and experience level, then collects current skills.
-2. The agent retrieves `data/careers.json` through the Filesystem MCP read tools.
-3. `analyze_skills` normalizes skills and identifies matched, missing, and additional skills.
-4. `calculate_match` computes matched required skills divided by required skills times 100.
-5. `generate_roadmap` orders missing skills by prerequisite and priority and attaches a known resource when available.
-6. The agent explains the results and accepts follow-up questions during the same session.
+1. The terminal creates or selects a local anonymous profile containing a supported career, current skills, and experience level.
+2. Deterministic Python functions produce analysis, coverage, and a structured roadmap; SQLite persists them before any optional model explanation.
+3. When chat is selected, completed profile-scoped conversation turns are restored as plain user/assistant text. Active-run SDK tool history remains in memory only.
+4. The agent retrieves `data/careers.json` through the Filesystem MCP read tool and invokes the four existing tools for model-assisted analysis/explanation.
+5. The terminal can display saved roadmaps and update progress without an API call. Acquired skills affect curated coverage only after explicit learner confirmation.
 
 ## Tools and boundaries
 
 The four custom Python tools are local deterministic functions exposed with the Agents SDK `function_tool` decorator. They validate their inputs and return structured dictionaries serialized for function calling. The percentage is coverage of a curated list, not a hiring or ability score. `recommend_resources` only returns entries present in `resources.json`.
 
-The Filesystem MCP server is a distinct external stdio process. It is passed only the project `data/` directory, starts in `--read-only` mode, and the SDK filter further exposes only `read_file`, `read_text_file`, and `list_directory`. Tool names are filtered to those supplied by the installed package; if a package version lacks a listed tool, the live connection should expose that mismatch rather than inventing retrieved content.
+The Filesystem MCP server is a distinct external stdio process. It is passed only the project `data/` directory, starts in `--read-only` mode, and the SDK filter exposes only `read_text_file`. Career knowledge questions can use the fixed `search_career_knowledge` custom tool. It searches a persistent ChromaDB collection with the selected career as metadata filter and returns excerpts plus document/source metadata. MCP reads the structured career catalog; Chroma retrieves semantically relevant chunks from curated Markdown guides. Neither source replaces deterministic skill calculations.
 
 ## Data flow
 
-Career definitions include descriptions, required skills, categories, priority, prerequisites, and learning order. The agent reads that data from the filesystem MCP server. Python tools read the resource catalog locally. The API receives the prompt and tool results; the local app holds no persistent conversation store. `.env` provides API configuration and is excluded from Git.
+Career definitions include descriptions, required skills, categories, priority, prerequisites, and learning order. The agent reads that data from the filesystem MCP server. Python tools read the resource catalog locally. The API receives the prompt and tool results; local SQLite stores profile data and completed visible chat turns only. It excludes tool-call traces, credentials, and hidden reasoning. `.env` provides API configuration and is excluded from Git. The default SQLite file under `data/` and ChromaDB's derived index under `data/chroma/` are ignored by Git. Chroma can be rebuilt from `data/knowledge/`.
+
+## RAG ingestion and source behavior
+
+`index_knowledge.py` loads Markdown documents with required front matter, cleans the text, splits by headings and bounded overlapping character chunks, assigns stable content-derived IDs, and upserts them into the persistent collection. Re-indexing upserts changed chunks and removes stale IDs. Chroma's default embedding function uses local ONNX MiniLM; initial use may require downloading model artifacts. Search validates career/top-k, applies an exact career metadata filter, and returns title, topic, excerpt, source name, URL, experience-level tag, and distance. See [rag_implementation.md](rag_implementation.md).
+
+## Persistent memory
+
+`memory_store.py` owns the six-table versioned SQLite schema and profile-scoped CRUD operations. Foreign keys cascade on profile deletion; writes use parameterized statements and explicit transactions. Restored context contains only completed user/assistant display text, never incomplete SDK tool sequences. Roadmaps are serialized from deterministic Python results, not parsed from model prose. Progress percentage is the completed-step count over active roadmap steps and is distinct from curated-skill coverage. See [memory_implementation.md](memory_implementation.md).
 
 ## Future extension points
 
-Career and resource access is separated from terminal interaction and analysis. A later phase can replace JSON lookup with ChromaDB retrieval, add SQLite-backed conversation state, and provide a Streamlit front end. None of those components is part of Phase 2.
+Career and resource access is separated from terminal interaction and analysis. Later phases can add explicit workflow state, multi-agent coordination, and a Streamlit front end.

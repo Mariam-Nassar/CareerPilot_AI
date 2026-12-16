@@ -17,6 +17,8 @@ SUPPORTED_EXPERIENCE_LEVELS = ("beginner", "intermediate", "advanced")
 load_dotenv(BASE_DIR / ".env")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+CAREERPILOT_DB_PATH = os.getenv("CAREERPILOT_DB_PATH", "data/careerpilot_memory.sqlite3")
+CAREERPILOT_HISTORY_LIMIT = int(os.getenv("CAREERPILOT_HISTORY_LIMIT", "8"))
 
 
 def api_key_status() -> str:
