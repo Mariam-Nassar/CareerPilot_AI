@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from datetime import datetime
 from typing import Any
 
-from agent import build_agent, create_filesystem_server
+from agent import CareerPilotAgentContext, build_agent, build_agent_team, create_filesystem_server
 from config import (CAREERPILOT_DB_PATH, CAREERPILOT_HISTORY_LIMIT, RESOURCES_PATH,
                     api_key_status, get_career, load_json)
 from memory_store import MemoryStore, RecordNotFound, StorageUnavailable
@@ -93,14 +94,78 @@ def chat_history(store: MemoryStore, profile_id: str) -> tuple[str, list[dict[st
     return conversation_id, store.get_history(profile_id, conversation_id, CAREERPILOT_HISTORY_LIMIT)
 
 
-async def _agent_chat_turn(store: MemoryStore, profile: dict[str, Any], conversation_id: str, prompt: str) -> str:
+async def _coordinated_agent_chat(store: MemoryStore, profile: dict[str, Any], conversation_id: str,
+                                 user_message_id: int, *, resume_workflow_id: str | None = None):
+    from agents import Runner
+    from main import _debug_hooks
+
+    prompt = store.get_pending_user_message(profile["profile_id"], conversation_id, user_message_id)
+    history = store.get_history(profile["profile_id"], conversation_id, CAREERPILOT_HISTORY_LIMIT)
+    recent_history = [{"role": item["role"], "content": item["content"][-600:]}
+                      for item in history[-8:]]
+    progress = store.progress_summary(profile["profile_id"])
+    workflow_service = WorkflowService(store, max_retries=1)
+    server = create_filesystem_server()
+    async with server:
+        team = build_agent_team(server, max_retries=0)
+        try:
+            career_data = get_career(profile["target_career"]) or {}
+            agent_context = CareerPilotAgentContext(
+                profile_id=profile["profile_id"], target_career=profile["target_career"],
+                current_skills=list(profile["current_skills"]), experience_level=profile["experience_level"],
+                saved_roadmap=store.get_roadmap(profile["profile_id"]), learning_progress=progress,
+                recent_history=recent_history, workflow_context={"summary": {}},
+                career_requirements=list(career_data.get("required_skills", [])),
+                career_priorities=dict(career_data.get("skill_priorities", {})),
+                career_prerequisites=dict(career_data.get("skill_prerequisites", {})),
+            )
+            hooks = _debug_hooks()
+            agent_context.workflow_context["hooks"] = hooks
+            prompt_text = (
+                "Recent completed conversation (profile-scoped memory):\n" +
+                "\n".join(f"{item['role']}: {item['content']}" for item in recent_history) +
+                "\n\nCurrent user message:\n" + prompt
+            )
+
+            async def executor(workflow_context, record_event):
+                # Each bounded workflow retry is a fresh agent run with a fresh delegation budget.
+                agent_context.selected_specialists.clear()
+                agent_context.used_tools.clear()
+                workflow_summary = {
+                    "workflow_type": workflow_context.workflow_type,
+                    "workflow_purpose": workflow_context.workflow_purpose,
+                    "target_career": workflow_context.target_career,
+                    "retry_count": workflow_context.retry_count,
+                }
+                agent_context.workflow_context["summary"] = workflow_summary
+                agent_context.event_callback = lambda event, details: record_event(event, **details)
+                result = await Runner.run(team.supervisor, prompt_text, context=agent_context,
+                                          max_turns=4, hooks=hooks)
+                answer = result.final_output
+                if not isinstance(answer, str) or not answer.strip() or len(answer) > 16000:
+                    raise ValueError("Supervisor returned an empty or invalid response.")
+                return answer.strip()
+
+            if resume_workflow_id:
+                return await workflow_service.resume_agent_chat(
+                    profile["profile_id"], resume_workflow_id, executor)
+            return await workflow_service.run_agent_chat(
+                profile["profile_id"], conversation_id, user_message_id, executor)
+        finally:
+            await team.aclose()
+
+
+async def _single_agent_chat_turn(store: MemoryStore, profile: dict[str, Any], conversation_id: str,
+                                  prompt: str) -> str:
+    """Use the retained one-agent chat path when explicitly selected for fallback."""
     from agents import Runner
     from main import _chat_turn, _debug_hooks
 
     server = create_filesystem_server()
     async with server:
-        agent = build_agent(server)
-        return await _chat_turn(store, profile, conversation_id, agent, Runner, _debug_hooks(), prompt)
+        agent = build_agent(server, max_retries=0)
+        return await _chat_turn(store, profile, conversation_id, agent, Runner,
+                                _debug_hooks(), prompt)
 
 
 def send_chat_message(store: MemoryStore, profile: dict[str, Any], prompt: str) -> tuple[str, bool]:
@@ -114,8 +179,63 @@ def send_chat_message(store: MemoryStore, profile: dict[str, Any], prompt: str) 
         return local_answer, False
     if api_key_status() != "configured":
         raise RuntimeError("Gemini is not configured. Set GEMINI_API_KEY in your private .env file for AI chat.")
-    answer = asyncio.run(_agent_chat_turn(store, profile, conversation_id, prompt))
-    return answer, True
+    if os.getenv("CAREERPILOT_AGENT_MODE", "multi_agent").strip().casefold() == "single_agent":
+        return asyncio.run(_single_agent_chat_turn(store, profile, conversation_id, prompt)), True
+    user_message_id = store.add_user_message(profile["profile_id"], conversation_id, prompt)
+    try:
+        result = asyncio.run(_coordinated_agent_chat(store, profile, conversation_id, user_message_id))
+    except Exception:
+        store.fail_turn(profile["profile_id"], conversation_id, user_message_id)
+        raise
+    if result.run_status == "completed" and result.agent_output:
+        store.complete_turn(profile["profile_id"], conversation_id, user_message_id, result.agent_output)
+        return result.agent_output, True
+    if result.run_status in {"failed", "cancelled"}:
+        store.fail_turn(profile["profile_id"], conversation_id, user_message_id)
+    raise RuntimeError("Gemini could not complete this turn. The active workflow can be inspected or resumed from Workflow Monitor.")
+
+
+def resume_agent_chat(store: MemoryStore, profile_id: str, workflow_id: str) -> str | None:
+    """Resume one saved coordinated chat turn and persist only its final answer."""
+    details = store.get_workflow(profile_id, workflow_id)
+    context = details["context"]
+    conversation_id = context.get("conversation_id")
+    user_message_id = context.get("user_message_id")
+    if not conversation_id or not user_message_id:
+        raise ValueError("The saved chat checkpoint is missing its pending turn reference.")
+    profile = store.get_profile(profile_id)
+    result = asyncio.run(_coordinated_agent_chat(
+        store, profile, conversation_id, int(user_message_id), resume_workflow_id=workflow_id))
+    if result.run_status == "completed" and result.agent_output:
+        store.complete_turn(profile_id, conversation_id, int(user_message_id), result.agent_output)
+        return result.agent_output
+    if result.run_status in {"failed", "cancelled"}:
+        store.fail_turn(profile_id, conversation_id, int(user_message_id))
+    return None
+
+
+def latest_agent_chat_execution(store: MemoryStore, profile_id: str) -> dict[str, Any] | None:
+    """Return a compact execution summary derived from actual persisted events."""
+    for row in store.list_workflows(profile_id):
+        if row["workflow_type"] != "agent_explanation":
+            continue
+        details = store.get_workflow(profile_id, row["workflow_id"])
+        if details["context"].get("workflow_purpose") == "multi_agent_chat":
+            transitions = store.list_workflow_transitions(profile_id, row["workflow_id"])
+            events = [{"event": item["event"], **item.get("details", {})} for item in transitions
+                      if item["event"] in {"supervisor_started", "specialist_selected", "specialist_started",
+                                           "specialist_completed", "tool_completed", "recoverable_failure",
+                                           "bounded_retry_started", "retry_started", "final_response_status"}]
+            try:
+                started = datetime.fromisoformat(row["created_at"])
+                finished = datetime.fromisoformat(row["updated_at"])
+                duration_seconds = max(0.0, (finished - started).total_seconds())
+            except (TypeError, ValueError):
+                duration_seconds = None
+            return {"workflow_id": row["workflow_id"], "status": row["run_status"],
+                    "retry_count": row["retry_count"], "duration_seconds": duration_seconds,
+                    "events": events}
+    return None
 
 
 def explain_workflow(store: MemoryStore, profile_id: str, workflow_id: str) -> str:

@@ -59,6 +59,36 @@ def test_workflow_monitor_and_roadmap_render_saved_records(tmp_path, monkeypatch
     assert any("Actual recorded state sequence" in element.value for element in app.markdown)
 
 
+def test_workflow_monitor_displays_persisted_multi_agent_trace(tmp_path, monkeypatch):
+    path = tmp_path / "multi_agent.sqlite3"
+    store = MemoryStore(path)
+    profile = store.create_profile("Data Scientist", ["Python"], "Beginner")
+    conversation = store.latest_conversation(profile["profile_id"])
+    pending_id = store.add_user_message(profile["profile_id"], conversation, "Explain gaps and next steps")
+    service = WorkflowService(store, max_retries=0, backoff_seconds=0)
+
+    async def execute(context, record):
+        record("supervisor_started", agent_name="CareerPilot Supervisor")
+        record("specialist_selected", specialist="learning_planner")
+        record("specialist_started", specialist="learning_planner")
+        record("tool_completed", agent_name="Learning Planner", tool_name="recommend_resources_tool")
+        record("specialist_completed", specialist="learning_planner", status="completed")
+        return "A final learning plan."
+
+    import asyncio
+    result = asyncio.run(service.run_agent_chat(profile["profile_id"], conversation, pending_id, execute))
+    store.complete_turn(profile["profile_id"], conversation, pending_id, result.agent_output)
+    monkeypatch.setenv("CAREERPILOT_DB_PATH", str(path))
+    app = AppTest.from_file(str(APP), default_timeout=15)
+    app.session_state["active_profile_id"] = profile["profile_id"]
+    app.run()
+    app.radio(key="selected_page").set_value("Workflow Monitor")
+    app.run()
+    assert not app.exception
+    assert any("Multi-Agent Chat" in element.value for element in app.subheader)
+    assert any("Agent execution trace" in element.value for element in app.markdown)
+
+
 def test_roadmap_page_shows_confirmed_historical_skill_separately(tmp_path, monkeypatch):
     path = tmp_path / "history.sqlite3"
     store = MemoryStore(path)

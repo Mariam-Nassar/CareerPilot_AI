@@ -110,6 +110,33 @@ def test_missing_api_key_blocks_only_model_chat(store, monkeypatch):
         send_chat_message(store, profile, "Explain how Machine Learning works")
 
 
+def test_explicit_single_agent_fallback_persists_completed_chat(store, monkeypatch):
+    import ui.services as services
+
+    profile = make_profile(store)
+    monkeypatch.setattr(services, "api_key_status", lambda: "configured")
+    monkeypatch.setenv("CAREERPILOT_AGENT_MODE", "single_agent")
+
+    async def single_agent(store_arg, profile_arg, conversation_id, prompt):
+        from main import _chat_turn
+
+        class FakeRunner:
+            @staticmethod
+            async def run(*_args, **_kwargs):
+                return type("Result", (), {"final_output": "Fallback response."})()
+
+        return await _chat_turn(store_arg, profile_arg, conversation_id, object(),
+                                FakeRunner, None, prompt)
+
+    monkeypatch.setattr(services, "_single_agent_chat_turn", single_agent)
+    answer, used_model = services.send_chat_message(store, profile, "Explain how Docker helps deployment")
+    assert answer == "Fallback response."
+    assert used_model is True
+    assert services.chat_history(store, profile["profile_id"])[1][-1] == {
+        "role": "assistant", "content": "Fallback response."}
+    assert store.list_workflows(profile["profile_id"]) == []
+
+
 def test_roadmap_freshness_uses_current_profile_not_cached_session_values(store):
     profile = make_profile(store, skills=["Python"])
     service = WorkflowService(store, backoff_seconds=0)

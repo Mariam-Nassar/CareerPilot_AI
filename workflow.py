@@ -106,6 +106,10 @@ class WorkflowContext:
     updated_at: str = field(default_factory=utc_now)
     completed_at: str | None = None
     parent_workflow_id: str | None = None
+    workflow_purpose: str | None = None
+    conversation_id: str | None = None
+    user_message_id: int | None = None
+    execution_events: list[dict[str, Any]] = field(default_factory=list)
     context_schema_version: int = 1
 
     def to_dict(self) -> dict[str, Any]:
@@ -546,6 +550,97 @@ class WorkflowService:
                                          {"tool_name": tool_name})
         logger.info("workflow=%s tool_completed=%s", workflow_id, tool_name)
 
+    def record_coordination_event(self, profile_id: str, workflow_id: str, event: str,
+                                  details: dict[str, Any] | None = None) -> None:
+        """Persist an allow-listed coordination trace without prompts or model reasoning."""
+        context, _ = self._load_context(profile_id, workflow_id)
+        if context.state != WorkflowState.GENERATING_AGENT_EXPLANATION or context.workflow_purpose != "multi_agent_chat":
+            raise WorkflowError("Coordination events can only be recorded during an active multi-agent chat.")
+        allowed = {
+            "supervisor_started", "supervisor_completed", "specialist_selected", "specialist_started",
+            "specialist_completed", "delegation_rejected", "tool_started", "tool_completed",
+            "recoverable_failure", "retry_started", "final_response_status",
+        }
+        if event not in allowed:
+            raise WorkflowError("Unexpected agent coordination event.")
+        safe_details: dict[str, Any] = {}
+        for key, value in (details or {}).items():
+            if key not in {"agent_name", "specialist", "tool_name", "status", "reason", "error_type"}:
+                continue
+            if isinstance(value, str) and len(value) <= 80:
+                safe_details[key] = value
+        agent_names = {"CareerPilot Supervisor", "Skill Analyst", "Learning Planner", "Knowledge Advisor"}
+        known_tools = {"delegate_skill_analyst", "delegate_learning_planner", "delegate_knowledge_advisor",
+                       "analyze_skills_tool", "calculate_match_tool", "generate_roadmap_tool",
+                       "recommend_resources_tool", "search_career_knowledge", "read_text_file"}
+        if safe_details.get("agent_name") not in agent_names and "agent_name" in safe_details:
+            safe_details["agent_name"] = "CareerPilot Supervisor"
+        if safe_details.get("specialist") not in {"skill_analyst", "learning_planner", "knowledge_advisor"}:
+            safe_details.pop("specialist", None)
+        if safe_details.get("tool_name") not in known_tools:
+            safe_details.pop("tool_name", None)
+        entry = {"event": event, **safe_details}
+        context.execution_events.append(entry)
+        context.updated_at = utc_now()
+        if event == "tool_completed" and safe_details.get("tool_name") in known_tools:
+            if safe_details["tool_name"] not in {"delegate_skill_analyst", "delegate_learning_planner", "delegate_knowledge_advisor"}:
+                context.executed_tools.append(safe_details["tool_name"])
+        self.store.record_workflow_event(profile_id, workflow_id, context.state.value,
+                                         context.to_dict(), event, safe_details)
+        logger.info("workflow=%s coordination_event=%s", workflow_id, event)
+
+    async def run_agent_chat(
+        self, profile_id: str, conversation_id: str, user_message_id: int,
+        executor: Callable[[WorkflowContext, Callable[..., None]], Awaitable[str]],
+    ) -> WorkflowResult:
+        """Run profile-scoped multi-agent chat under the existing checkpointed retry policy."""
+        profile = self.store.get_profile(profile_id)
+        context = self._context_for(profile, "agent_explanation")
+        context.workflow_purpose = "multi_agent_chat"
+        context.conversation_id = conversation_id
+        context.user_message_id = user_message_id
+        self._create(context)
+        context = self._move(context, WorkflowState.VALIDATING_PROFILE)
+        self._verify_fresh_profile(context)
+        context = self._advance(context, WorkflowState.LOADING_MEMORY, "profile_validation")
+        self._verify_fresh_profile(context)
+        context = self._advance(context, WorkflowState.GENERATING_AGENT_EXPLANATION, "memory_loaded")
+        return await self._execute_agent_explanation(context, executor)
+
+    async def resume_agent_chat(
+        self, profile_id: str, workflow_id: str,
+        executor: Callable[[WorkflowContext, Callable[..., None]], Awaitable[str]],
+    ) -> WorkflowResult:
+        context, run_status = self._load_context(profile_id, workflow_id)
+        if context.workflow_type != "agent_explanation" or context.workflow_purpose != "multi_agent_chat":
+            raise WorkflowError("This is not a resumable multi-agent chat workflow.")
+        if run_status in {"completed", "failed", "cancelled"}:
+            raise WorkflowError("This workflow is terminal and cannot be resumed.")
+        try:
+            self._verify_fresh_profile(context)
+        except StaleCheckpoint as exc:
+            failed = replace(context, error_type=type(exc).__name__,
+                             error_message="Profile changed; start a new chat using the current profile.")
+            failed = self._move(failed, WorkflowState.FAILED, event="stale_checkpoint", status="failed",
+                                error_type=failed.error_type, error_message=failed.error_message)
+            return WorkflowResult(failed, "failed")
+        if context.state == WorkflowState.RETRY_PENDING:
+            if not context.retry_state:
+                raise WorkflowError("The retry checkpoint is missing its safe resume state.")
+            context = self._move(context, context.retry_state, event="resume_retry")
+        while context.state != WorkflowState.GENERATING_AGENT_EXPLANATION:
+            if context.state == WorkflowState.INITIALIZED:
+                context = self._move(context, WorkflowState.VALIDATING_PROFILE)
+            elif context.state == WorkflowState.VALIDATING_PROFILE:
+                self._verify_fresh_profile(context)
+                context = self._advance(context, WorkflowState.LOADING_MEMORY, "profile_validation")
+            elif context.state == WorkflowState.LOADING_MEMORY:
+                self._verify_fresh_profile(context)
+                context = self._advance(context, WorkflowState.GENERATING_AGENT_EXPLANATION, "memory_loaded")
+            else:
+                raise WorkflowError(f"Chat cannot safely resume from {context.state.value}.")
+        return await self._execute_agent_explanation(context, executor)
+
     async def run_agent_explanation(
         self, profile_id: str, parent_workflow_id: str,
         executor: Callable[[WorkflowContext, Callable[[str], None]], Awaitable[str]],
@@ -608,9 +703,22 @@ class WorkflowService:
         attempts = 0
         while True:
             try:
-                output = await executor(context, lambda name: self.record_execution_event(
-                    context.profile_id, context.workflow_id, name))
+                def record(event_or_tool: str, **details: Any) -> None:
+                    if details:
+                        self.record_coordination_event(context.profile_id, context.workflow_id,
+                                                       event_or_tool, details)
+                    elif context.workflow_purpose == "multi_agent_chat":
+                        self.record_coordination_event(context.profile_id, context.workflow_id,
+                                                       "tool_completed", {"tool_name": event_or_tool})
+                    else:
+                        self.record_execution_event(context.profile_id, context.workflow_id, event_or_tool)
+
+                output = await executor(context, record)
                 context, _ = self._load_context(context.profile_id, context.workflow_id)
+                if context.workflow_purpose == "multi_agent_chat":
+                    self.record_coordination_event(context.profile_id, context.workflow_id,
+                                                   "final_response_status", {"status": "completed"})
+                    context, _ = self._load_context(context.profile_id, context.workflow_id)
                 context.completed_stages.append("agent_explanation")
                 context = self._move(context, WorkflowState.COMPLETED, status="completed")
                 return WorkflowResult(context, "completed", output)
@@ -622,6 +730,15 @@ class WorkflowService:
             except Exception as exc:
                 latest, _ = self._load_context(context.profile_id, context.workflow_id)
                 retryable = is_recoverable_error(exc)
+                if latest.workflow_purpose == "multi_agent_chat":
+                    try:
+                        self.record_coordination_event(context.profile_id, context.workflow_id,
+                                                       "recoverable_failure" if retryable else "final_response_status",
+                                                       {"status": "retrying" if retryable else "failed",
+                                                        "error_type": type(exc).__name__})
+                        latest, _ = self._load_context(context.profile_id, context.workflow_id)
+                    except WorkflowError:
+                        pass
                 if retryable and attempts < self.max_retries:
                     attempts += 1
                     latest.retry_count += 1
@@ -641,12 +758,23 @@ class WorkflowService:
                                                 event="user_cancelled", status="cancelled")
                             return WorkflowResult(latest, "cancelled")
                     latest = self._move(latest, latest.retry_state, event="bounded_retry_started")
+                    if latest.workflow_purpose == "multi_agent_chat":
+                        self.record_coordination_event(context.profile_id, context.workflow_id, "retry_started",
+                                                       {"status": str(attempts)})
+                        latest, _ = self._load_context(context.profile_id, context.workflow_id)
                     context = latest
                     continue
                 if retryable:
                     latest.retry_state = latest.state
                     latest.error_type = type(exc).__name__
                     latest.error_message = "The optional explanation is unavailable after bounded retries; the saved roadmap is intact."
+                    if latest.workflow_purpose == "multi_agent_chat":
+                        self.record_coordination_event(context.profile_id, context.workflow_id,
+                                                       "final_response_status", {"status": "retry_pending"})
+                        latest, _ = self._load_context(context.profile_id, context.workflow_id)
+                        latest.retry_state = latest.state
+                        latest.error_type = type(exc).__name__
+                        latest.error_message = "The optional explanation is unavailable after bounded retries; the saved roadmap is intact."
                     latest = self._move(latest, WorkflowState.RETRY_PENDING, event="retry_exhausted",
                                         status="retry_pending", error_type=latest.error_type,
                                         error_message=latest.error_message)

@@ -370,6 +370,22 @@ class MemoryStore:
             db.execute("UPDATE messages SET turn_status='failed' WHERE message_id=? AND role='user' AND turn_status='pending' AND conversation_id IN (SELECT conversation_id FROM conversations WHERE conversation_id=? AND profile_id=?)",
                        (user_message_id, conversation_id, profile_id))
 
+    def get_pending_user_message(self, profile_id: str, conversation_id: str,
+                                 user_message_id: int) -> str:
+        """Return one profile-scoped pending user message for safe workflow resume."""
+        db = self._connect()
+        try:
+            row = db.execute("""SELECT m.content FROM messages m
+                JOIN conversations c USING(conversation_id)
+                WHERE m.message_id=? AND m.conversation_id=? AND c.profile_id=?
+                  AND m.role='user' AND m.turn_status='pending'""",
+                             (user_message_id, conversation_id, profile_id)).fetchone()
+        finally:
+            db.close()
+        if row is None:
+            raise RecordNotFound("The pending chat turn was not found for this profile.")
+        return str(row["content"])
+
     def get_history(self, profile_id: str, conversation_id: str, limit: int = 12) -> list[dict[str, str]]:
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
             raise ValueError("History limit must be a non-negative integer.")

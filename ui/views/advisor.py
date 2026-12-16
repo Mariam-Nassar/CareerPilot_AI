@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
+
 import streamlit as st
 
 from memory_store import MemoryStore
 from ui.components import page_heading
-from ui.services import chat_history, safe_error as service_error, send_chat_message
+from ui.services import (chat_history, latest_agent_chat_execution,
+                         safe_error as service_error, send_chat_message)
 from ui.session import accept_chat_submission, clear_chat_submission
 
 
@@ -35,6 +38,24 @@ def render(store: MemoryStore, profile: dict) -> None:
     for item in history:
         with st.chat_message(item["role"]):
             st.markdown(item["content"])
+    execution = (None if os.getenv("CAREERPILOT_AGENT_MODE", "multi_agent").strip().casefold() == "single_agent"
+                 else latest_agent_chat_execution(store, profile_id))
+    if execution:
+        with st.expander("Latest agent execution", expanded=False):
+            events = execution["events"]
+            selected = list(dict.fromkeys(item.get("specialist", "").replace("_", " ").title()
+                        for item in events if item["event"] == "specialist_selected"))
+            tools = list(dict.fromkeys(item.get("tool_name", "") for item in events
+                                       if item["event"] == "tool_completed" and item.get("tool_name")))
+            supervisor_ran = any(item["event"] == "supervisor_started" for item in events)
+            st.write("**Supervisor:** " + ("CareerPilot Supervisor" if supervisor_ran else "Not started"))
+            st.write("**Specialists:** " + (", ".join(selected) if selected else "None delegated"))
+            st.write("**Tools used:** " + (", ".join(tools) if tools else "None recorded"))
+            duration = execution.get("duration_seconds")
+            duration_text = f" · **Duration:** {duration:.1f}s" if duration is not None else ""
+            st.write(f"**Status:** {execution['status']} · **Retries:** {execution['retry_count']}{duration_text}")
+            if events:
+                st.caption("Trace is derived from persisted workflow events; internal reasoning is not stored.")
     with st.expander("Try an example prompt"):
         for prompt in EXAMPLES:
             st.write(f"• {prompt}")
