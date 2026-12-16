@@ -19,6 +19,10 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 CAREERPILOT_DB_PATH = os.getenv("CAREERPILOT_DB_PATH", "data/careerpilot_memory.sqlite3")
 CAREERPILOT_HISTORY_LIMIT = int(os.getenv("CAREERPILOT_HISTORY_LIMIT", "8"))
+CAREERPILOT_WORKFLOW_MAX_RETRIES = int(os.getenv("CAREERPILOT_WORKFLOW_MAX_RETRIES", "2"))
+CAREERPILOT_WORKFLOW_BACKOFF_SECONDS = float(os.getenv("CAREERPILOT_WORKFLOW_BACKOFF_SECONDS", "0.2"))
+if CAREERPILOT_WORKFLOW_MAX_RETRIES < 0 or CAREERPILOT_WORKFLOW_BACKOFF_SECONDS < 0:
+    raise ValueError("Workflow retry settings must be non-negative.")
 
 
 def api_key_status() -> str:

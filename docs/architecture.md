@@ -5,9 +5,11 @@
 ```mermaid
 flowchart TD
   User[User in terminal] --> Main[main.py profile and chat loop]
-  Main --> DB[(SQLite memory store)]
-  DB --> Profile[Profiles, chat, roadmaps, progress]
-  Main --> Agent[Single CareerPilot Agent]
+  Main --> Workflow[workflow.py WorkflowService]
+  Workflow --> Tools[Deterministic career tools]
+  Workflow --> DB[(SQLite v2 memory and workflow store)]
+  DB --> Profile[Profiles, chat, roadmaps, progress, checkpoints]
+  Main --> Agent[Optional CareerPilot Agent]
   Agent --> MCP[Filesystem MCP stdio server]
   MCP --> CareerJSON[(data/careers.json read-only)]
   Agent --> Compare[analyze_skills Python tool]
@@ -25,10 +27,12 @@ flowchart TD
 ## Agent workflow
 
 1. The terminal creates or selects a local anonymous profile containing a supported career, current skills, and experience level.
-2. Deterministic Python functions produce analysis, coverage, and a structured roadmap; SQLite persists them before any optional model explanation.
-3. When chat is selected, completed profile-scoped conversation turns are restored as plain user/assistant text. Active-run SDK tool history remains in memory only.
-4. The agent retrieves `data/careers.json` through the Filesystem MCP read tool and invokes the four existing tools for model-assisted analysis/explanation.
-5. The terminal can display saved roadmaps and update progress without an API call. Acquired skills affect curated coverage only after explicit learner confirmation.
+2. `WorkflowService` persists `INITIALIZED`, then validates the profile, loads memory/catalog data, and advances only through allowed states.
+3. It calls the existing deterministic tools in distinct analysis, coverage, roadmap, and resource stages, validates the structured outputs, then atomically saves a workflow-linked roadmap and `COMPLETED` checkpoint.
+4. A retry or restart resumes the saved state. Profile fingerprints reject stale runs; workflow-linked roadmap uniqueness makes the save idempotent after a crash.
+5. An optional Gemini explanation is recorded in a separate workflow. The existing read-only MCP and agent tools are observed through SDK hooks. Its failure does not alter the saved deterministic roadmap.
+6. When chat is selected, completed profile-scoped conversation turns are restored as plain user/assistant text. Active-run SDK tool history remains in memory only.
+7. The terminal can display saved roadmaps and update progress without an API call. Acquired skills affect curated coverage only after explicit learner confirmation.
 
 ## Tools and boundaries
 
@@ -46,8 +50,8 @@ Career definitions include descriptions, required skills, categories, priority, 
 
 ## Persistent memory
 
-`memory_store.py` owns the six-table versioned SQLite schema and profile-scoped CRUD operations. Foreign keys cascade on profile deletion; writes use parameterized statements and explicit transactions. Restored context contains only completed user/assistant display text, never incomplete SDK tool sequences. Roadmaps are serialized from deterministic Python results, not parsed from model prose. Progress percentage is the completed-step count over active roadmap steps and is distinct from curated-skill coverage. See [memory_implementation.md](memory_implementation.md).
+`memory_store.py` owns the versioned SQLite schema and profile-scoped CRUD operations. V2 adds `workflow_runs`, `workflow_checkpoints`, and `workflow_transitions`, plus nullable `roadmaps.workflow_id` with a unique per-profile index. Migration from v1 is additive and transactional. Foreign keys cascade on profile deletion; writes use parameterized statements and explicit transactions. Restored chat contains only completed user/assistant display text, never incomplete SDK tool sequences. Roadmaps are serialized from deterministic Python results, not parsed from model prose. Progress percentage is the completed-step count over active roadmap steps and is distinct from curated-skill coverage. See [memory_implementation.md](memory_implementation.md) and [state_management.md](state_management.md).
 
 ## Future extension points
 
-Career and resource access is separated from terminal interaction and analysis. Later phases can add explicit workflow state, multi-agent coordination, and a Streamlit front end.
+Career and resource access is separated from terminal interaction and analysis. A future Streamlit front end can reuse `WorkflowService` status/result/retry APIs; multi-agent coordination remains a separate optional future stage.

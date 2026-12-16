@@ -46,7 +46,7 @@ def _json_output(value: dict[str, Any]) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def build_agent(filesystem_server: Any) -> Any:
+def build_agent(filesystem_server: Any, *, max_retries: int = 2) -> Any:
     """Build the single CareerPilot agent, requiring the optional SDK dependency."""
     try:
         from agents import Agent, OpenAIChatCompletionsModel, function_tool, set_tracing_disabled
@@ -60,7 +60,8 @@ def build_agent(filesystem_server: Any) -> Any:
     gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
     # Avoid the SDK's default OpenAI trace exporter, which would need OpenAI credentials.
     set_tracing_disabled(True)
-    gemini_client = AsyncOpenAI(api_key=gemini_api_key, base_url=GEMINI_API_BASE_URL)
+    gemini_client = AsyncOpenAI(api_key=gemini_api_key, base_url=GEMINI_API_BASE_URL,
+                                max_retries=max_retries)
     gemini_model = OpenAIChatCompletionsModel(model=GEMINI_MODEL, openai_client=gemini_client)
 
     @function_tool

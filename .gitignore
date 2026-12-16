@@ -6,6 +6,11 @@ __pycache__/
 *.db
 *.sqlite
 *.sqlite3
+*.db-*
+*.sqlite-*
+*.sqlite3-*
 *.log
+*.tmp
+.cache/
 data/chroma/
 data/chroma_db/

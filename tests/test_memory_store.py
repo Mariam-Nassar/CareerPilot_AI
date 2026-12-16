@@ -38,7 +38,7 @@ def test_schema_version_constraints_and_idempotent_initialization(tmp_path):
     store = MemoryStore(path)
     store.initialize()
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
         assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 0  # per-connection setting
         with pytest.raises(sqlite3.IntegrityError):
             db.execute("INSERT INTO user_profiles VALUES('x','Unknown','[]','beginner','a','a')")

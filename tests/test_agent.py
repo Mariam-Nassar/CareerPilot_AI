@@ -31,9 +31,10 @@ def test_agent_and_custom_tool_schemas_build():
 
     with patch.dict(os.environ, {"GEMINI_API_KEY": "test-only-key"}):
         mcp_server = create_filesystem_server()
-        agent = build_agent(filesystem_server=mcp_server)
+        agent = build_agent(filesystem_server=mcp_server, max_retries=0)
     assert agent.model.model == GEMINI_MODEL
     assert agent.model._client.base_url.host == "generativelanguage.googleapis.com"
+    assert agent.model._client.max_retries == 0
     assert GEMINI_API_BASE_URL.endswith("/v1beta/openai/")
     assert {tool.name for tool in agent.tools} == {
         "analyze_skills_tool", "calculate_match_tool",

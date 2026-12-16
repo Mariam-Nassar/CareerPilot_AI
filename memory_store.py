@@ -49,7 +49,7 @@ def _safe_text(value: str) -> str:
 class MemoryStore:
     """Persistence boundary. All reads are scoped to the selected profile."""
 
-    SCHEMA_VERSION = 1
+    SCHEMA_VERSION = 2
 
     def __init__(self, db_path: str | Path, *, timeout: float = 5.0):
         path = Path(db_path).expanduser()
@@ -170,7 +170,68 @@ class MemoryStore:
             for statement in schema.split(";"):
                 if statement.strip():
                     db.execute(statement)
-            db.execute("PRAGMA user_version = 1")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS workflow_runs (
+                    workflow_id TEXT PRIMARY KEY,
+                    profile_id TEXT NOT NULL REFERENCES user_profiles(profile_id) ON DELETE CASCADE,
+                    workflow_type TEXT NOT NULL CHECK(workflow_type IN ('career_analysis','agent_explanation')),
+                    target_career TEXT NOT NULL CHECK(target_career IN ('AI Engineer','Data Scientist','Data Analyst')),
+                    profile_fingerprint TEXT NOT NULL,
+                    current_state TEXT NOT NULL CHECK(current_state IN (
+                        'INITIALIZED','VALIDATING_PROFILE','LOADING_MEMORY','LOADING_CAREER_DATA',
+                        'ANALYZING_SKILLS','CALCULATING_COVERAGE','GENERATING_ROADMAP',
+                        'RECOMMENDING_RESOURCES','VALIDATING_RESULTS','SAVING_RESULTS',
+                        'GENERATING_AGENT_EXPLANATION','RETRY_PENDING','COMPLETED','FAILED','CANCELLED')),
+                    run_status TEXT NOT NULL CHECK(run_status IN ('running','retry_pending','failed','completed','cancelled')),
+                    context_json TEXT NOT NULL,
+                    retry_count INTEGER NOT NULL DEFAULT 0 CHECK(retry_count >= 0),
+                    error_type TEXT,
+                    error_message TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    completed_at TEXT
+                )
+            """)
+            db.execute("CREATE INDEX IF NOT EXISTS idx_workflow_runs_profile ON workflow_runs(profile_id, created_at DESC)")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS workflow_checkpoints (
+                    checkpoint_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    workflow_id TEXT NOT NULL REFERENCES workflow_runs(workflow_id) ON DELETE CASCADE,
+                    state TEXT NOT NULL CHECK(state IN (
+                        'INITIALIZED','VALIDATING_PROFILE','LOADING_MEMORY','LOADING_CAREER_DATA',
+                        'ANALYZING_SKILLS','CALCULATING_COVERAGE','GENERATING_ROADMAP',
+                        'RECOMMENDING_RESOURCES','VALIDATING_RESULTS','SAVING_RESULTS',
+                        'GENERATING_AGENT_EXPLANATION','RETRY_PENDING','COMPLETED','FAILED','CANCELLED')),
+                    context_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            db.execute("CREATE INDEX IF NOT EXISTS idx_workflow_checkpoints_run ON workflow_checkpoints(workflow_id, checkpoint_id)")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS workflow_transitions (
+                    transition_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    workflow_id TEXT NOT NULL REFERENCES workflow_runs(workflow_id) ON DELETE CASCADE,
+                    from_state TEXT CHECK(from_state IS NULL OR from_state IN (
+                        'INITIALIZED','VALIDATING_PROFILE','LOADING_MEMORY','LOADING_CAREER_DATA',
+                        'ANALYZING_SKILLS','CALCULATING_COVERAGE','GENERATING_ROADMAP',
+                        'RECOMMENDING_RESOURCES','VALIDATING_RESULTS','SAVING_RESULTS',
+                        'GENERATING_AGENT_EXPLANATION','RETRY_PENDING','COMPLETED','FAILED','CANCELLED')),
+                    to_state TEXT NOT NULL CHECK(to_state IN (
+                        'INITIALIZED','VALIDATING_PROFILE','LOADING_MEMORY','LOADING_CAREER_DATA',
+                        'ANALYZING_SKILLS','CALCULATING_COVERAGE','GENERATING_ROADMAP',
+                        'RECOMMENDING_RESOURCES','VALIDATING_RESULTS','SAVING_RESULTS',
+                        'GENERATING_AGENT_EXPLANATION','RETRY_PENDING','COMPLETED','FAILED','CANCELLED')),
+                    event TEXT NOT NULL,
+                    details_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            db.execute("CREATE INDEX IF NOT EXISTS idx_workflow_transitions_run ON workflow_transitions(workflow_id, transition_id)")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(roadmaps)").fetchall()}
+            if "workflow_id" not in columns:
+                db.execute("ALTER TABLE roadmaps ADD COLUMN workflow_id TEXT REFERENCES workflow_runs(workflow_id) ON DELETE SET NULL")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_roadmaps_workflow ON roadmaps(profile_id, workflow_id) WHERE workflow_id IS NOT NULL")
+            db.execute("PRAGMA user_version = 2")
             db.commit()
         except StorageUnavailable as exc:
             db.rollback()
@@ -324,7 +385,9 @@ class MemoryStore:
         return [{"role": row["role"], "content": row["content"]} for row in reversed(rows)]
 
     def save_roadmap(self, profile_id: str, career: str, experience: str, coverage: float,
-                     matched: list[str], missing: list[str], roadmap: dict[str, Any]) -> str:
+                     matched: list[str], missing: list[str], roadmap: dict[str, Any], *,
+                     workflow_id: str | None = None,
+                     expected_profile: dict[str, Any] | None = None) -> str:
         profile = self.get_profile(profile_id)
         if career != profile["target_career"]:
             raise ValueError("Roadmap career must match the selected profile.")
@@ -334,6 +397,22 @@ class MemoryStore:
             raise ValueError("Roadmap steps must be a list.")
         roadmap_id, now = str(uuid.uuid4()), _now()
         with self._transaction() as db:
+            current_profile = db.execute("SELECT target_career,current_skills_json,experience_level FROM user_profiles WHERE profile_id=?",
+                                         (profile_id,)).fetchone()
+            if current_profile is None:
+                raise RecordNotFound("That profile was not found.")
+            if expected_profile is not None and (
+                current_profile["target_career"] != expected_profile["target_career"]
+                or [normalize_skill(skill) for skill in json.loads(current_profile["current_skills_json"])]
+                != [normalize_skill(skill) for skill in expected_profile["current_skills"]]
+                or current_profile["experience_level"] != expected_profile["experience_level"]
+            ):
+                raise ValueError("The profile changed during this workflow. Start a new analysis to use its latest values.")
+            if workflow_id:
+                existing = db.execute("SELECT roadmap_id FROM roadmaps WHERE profile_id=? AND workflow_id=?",
+                                      (profile_id, workflow_id)).fetchone()
+                if existing:
+                    return str(existing["roadmap_id"])
             progress_by_skill = {row["skill"]: row["status"] for row in db.execute(
                 "SELECT skill,status FROM skill_progress WHERE profile_id=?", (profile_id,)).fetchall()}
             progress_by_skill = {skill: status for skill, status in progress_by_skill.items()
@@ -349,8 +428,12 @@ class MemoryStore:
             progress_by_skill = {skill: status for skill, status in progress_by_skill.items()
                                  if skill in set(missing) or status == "completed"}
             db.execute("UPDATE roadmaps SET is_active=0,updated_at=? WHERE profile_id=? AND is_active=1", (now, profile_id))
-            db.execute("INSERT INTO roadmaps VALUES(?,?,?,?,?,?,?,?,?,?)",
-                       (roadmap_id, profile_id, career, experience.casefold(), float(coverage), _json(matched), _json(missing), 1, now, now))
+            db.execute("""INSERT INTO roadmaps(
+                roadmap_id,profile_id,target_career,experience_level,coverage_percent,
+                matched_skills_json,missing_skills_json,is_active,created_at,updated_at,workflow_id
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                       (roadmap_id, profile_id, career, experience.casefold(), float(coverage),
+                        _json(matched), _json(missing), 1, now, now, workflow_id))
             for index, step in enumerate(steps, 1):
                 if not isinstance(step, dict) or not isinstance(step.get("skill"), str):
                     raise ValueError("Every roadmap step needs a skill name.")
@@ -421,3 +504,118 @@ class MemoryStore:
         return {"completed": completed, "total": total,
                 "percent": round(100 * completed / total, 1) if total else 0.0,
                 "steps": steps}
+
+    def create_workflow(self, profile_id: str, workflow_id: str, workflow_type: str,
+                        target_career: str, profile_fingerprint: str, context: dict[str, Any]) -> None:
+        """Atomically create a run, its initial checkpoint, and initial event."""
+        now = _now()
+        with self._transaction() as db:
+            profile = db.execute("SELECT target_career FROM user_profiles WHERE profile_id=?", (profile_id,)).fetchone()
+            if not profile:
+                raise RecordNotFound("That profile was not found.")
+            if profile["target_career"] != target_career:
+                raise ValueError("Workflow career must match the selected profile.")
+            initial_state = str(context.get("state", ""))
+            db.execute("""INSERT INTO workflow_runs(
+                workflow_id,profile_id,workflow_type,target_career,profile_fingerprint,
+                current_state,run_status,context_json,retry_count,created_at,updated_at
+            ) VALUES(?,?,?,?,?,?,'running',?,0,?,?)""",
+                       (workflow_id, profile_id, workflow_type, target_career, profile_fingerprint,
+                        initial_state, _json(context), now, now))
+            db.execute("INSERT INTO workflow_checkpoints(workflow_id,state,context_json,created_at) VALUES(?,?,?,?)",
+                       (workflow_id, initial_state, _json(context), now))
+            db.execute("INSERT INTO workflow_transitions(workflow_id,from_state,to_state,event,details_json,created_at) VALUES(?,NULL,?,'workflow_created','{}',?)",
+                       (workflow_id, initial_state, now))
+
+    def transition_workflow(self, profile_id: str, workflow_id: str, expected_state: str,
+                            context: dict[str, Any], *, run_status: str = "running",
+                            event: str = "state_transition", details: dict[str, Any] | None = None,
+                            retry_count: int | None = None, error_type: str | None = None,
+                            error_message: str | None = None) -> None:
+        """Compare-and-set a profile-scoped workflow state with a durable checkpoint."""
+        new_state = str(context.get("state", ""))
+        now = _now()
+        terminal_time = now if run_status == "completed" else None
+        with self._transaction() as db:
+            current = db.execute("SELECT current_state,run_status FROM workflow_runs WHERE profile_id=? AND workflow_id=?",
+                                 (profile_id, workflow_id)).fetchone()
+            if not current:
+                raise RecordNotFound("That workflow was not found for this profile.")
+            if current["current_state"] != expected_state:
+                raise ValueError("Workflow state changed. Reload its latest checkpoint before continuing.")
+            if current["run_status"] in {"completed", "failed", "cancelled"}:
+                raise ValueError("A terminal workflow cannot transition to another state.")
+            db.execute("""UPDATE workflow_runs SET current_state=?,run_status=?,context_json=?,
+                retry_count=COALESCE(?,retry_count),error_type=?,error_message=?,updated_at=?,
+                completed_at=COALESCE(?,completed_at) WHERE workflow_id=? AND profile_id=?""",
+                       (new_state, run_status, _json(context), retry_count, error_type,
+                        error_message, now, terminal_time, workflow_id, profile_id))
+            db.execute("INSERT INTO workflow_checkpoints(workflow_id,state,context_json,created_at) VALUES(?,?,?,?)",
+                       (workflow_id, new_state, _json(context), now))
+            db.execute("INSERT INTO workflow_transitions(workflow_id,from_state,to_state,event,details_json,created_at) VALUES(?,?,?,?,?,?)",
+                       (workflow_id, expected_state, new_state, event, _json(details or {}), now))
+
+    def record_workflow_event(self, profile_id: str, workflow_id: str, expected_state: str,
+                              context: dict[str, Any], event: str,
+                              details: dict[str, Any] | None = None) -> None:
+        """Persist an execution event without pretending the state changed."""
+        now = _now()
+        with self._transaction() as db:
+            current = db.execute("SELECT current_state,run_status FROM workflow_runs WHERE profile_id=? AND workflow_id=?",
+                                 (profile_id, workflow_id)).fetchone()
+            if not current:
+                raise RecordNotFound("That workflow was not found for this profile.")
+            if current["current_state"] != expected_state or current["run_status"] != "running":
+                raise ValueError("Workflow event does not match its current active state.")
+            db.execute("UPDATE workflow_runs SET context_json=?,updated_at=? WHERE workflow_id=? AND profile_id=?",
+                       (_json(context), now, workflow_id, profile_id))
+            db.execute("INSERT INTO workflow_checkpoints(workflow_id,state,context_json,created_at) VALUES(?,?,?,?)",
+                       (workflow_id, expected_state, _json(context), now))
+            db.execute("INSERT INTO workflow_transitions(workflow_id,from_state,to_state,event,details_json,created_at) VALUES(?,?,?,?,?,?)",
+                       (workflow_id, expected_state, expected_state, event, _json(details or {}), now))
+
+    def get_workflow(self, profile_id: str, workflow_id: str) -> dict[str, Any]:
+        db = self._connect()
+        try:
+            row = db.execute("SELECT * FROM workflow_runs WHERE profile_id=? AND workflow_id=?",
+                             (profile_id, workflow_id)).fetchone()
+        finally:
+            db.close()
+        if not row:
+            raise RecordNotFound("That workflow was not found for this profile.")
+        result = dict(row)
+        result["context"] = json.loads(result.pop("context_json"))
+        return result
+
+    def list_workflows(self, profile_id: str, *, interrupted_only: bool = False) -> list[dict[str, Any]]:
+        db = self._connect()
+        try:
+            query = "SELECT workflow_id,workflow_type,target_career,current_state,run_status,retry_count,error_type,error_message,created_at,updated_at,completed_at FROM workflow_runs WHERE profile_id=?"
+            args: tuple[Any, ...] = (profile_id,)
+            if interrupted_only:
+                query += " AND run_status IN ('running','retry_pending')"
+            query += " ORDER BY created_at DESC"
+            rows = db.execute(query, args).fetchall()
+        finally:
+            db.close()
+        return [dict(row) for row in rows]
+
+    def list_workflow_transitions(self, profile_id: str, workflow_id: str) -> list[dict[str, Any]]:
+        db = self._connect()
+        try:
+            exists = db.execute("SELECT 1 FROM workflow_runs WHERE profile_id=? AND workflow_id=?",
+                                (profile_id, workflow_id)).fetchone()
+            if not exists:
+                raise RecordNotFound("That workflow was not found for this profile.")
+            rows = db.execute("""SELECT t.* FROM workflow_transitions t
+                JOIN workflow_runs w USING(workflow_id)
+                WHERE w.profile_id=? AND t.workflow_id=? ORDER BY t.transition_id""",
+                               (profile_id, workflow_id)).fetchall()
+        finally:
+            db.close()
+        result = []
+        for row in rows:
+            value = dict(row)
+            value["details"] = json.loads(value.pop("details_json"))
+            result.append(value)
+        return result

@@ -1,9 +1,13 @@
-# CareerPilot AI Final Implementation Plan
+﻿# CareerPilot AI Final Implementation Plan
 
-**Status:** RAG Stage 1 and SQLite memory/progress Stage 2 implemented. Explicit workflow state, Streamlit, multi-agent coordination, and deployment remain planned.  
+**Status:** RAG Stage 1, SQLite memory/progress Stage 2, and workflow state/recovery Stage 3 implemented. Streamlit, multi-agent coordination, and deployment remain planned.
 **Audit date:** 2026-12-16  
 **Branch:** `feature/final-implementation`  
 **Working tree before this document:** clean.
+
+### Stage 3 implementation update (2026-12-16)
+
+Added a typed state machine and service for deterministic analysis, a separate optional Gemini explanation workflow, transactional SQLite v1-to-v2 migration, checkpoints/transition history, retry/resume/cancel handling, stale-profile rejection, and workflow-linked idempotent roadmap saves. Added terminal status/resume/cancel controls and `docs/state_management.md`. A temporary backup of the pre-existing local v1 database migrated with all row counts preserved (3 profiles, 3 conversations, 6 messages, 2 roadmaps, 14 roadmap steps, 1 progress record); the real database was not changed. Baseline before Stage 3: **36 passed, 1 skipped**. Final suite: **61 passed, 1 skipped**. Live deterministic workflows, Gemini explanation/MCP/custom tools, and career RAG source attribution passed; one initial no-retry Gemini request returned 5xx, followed by a successful retry-enabled run. Details are in `state_management.md`.
 
 ### Stage 2 implementation update (2026-12-16)
 
@@ -15,7 +19,7 @@ Added curated Markdown guides, a configurable document loader/chunker, persisten
 
 ## Executive summary
 
-CareerPilot provides a working terminal prototype: three curated career profiles, four deterministic Python tools, a single OpenAI Agents SDK agent configured to call Gemini, read-only Filesystem MCP access, and in-process follow-up conversation history. RAG Stage 1 has now been added alongside these components. Its real vector integration remains unverified until ChromaDB can be installed successfully. Persistent memory, explicit workflow state, multi-agent coordination, a web UI, progress tracking, automated live acceptance checks, and deployment artifacts are not implemented.
+CareerPilot provides a terminal prototype with three curated career paths, four deterministic Python tools, one OpenAI Agents SDK agent configured for Gemini, read-only Filesystem MCP, semantic RAG, SQLite memory/progress, and a typed persistent workflow state machine. Deterministic analysis can run offline; the optional model explanation is a separately checkpointed flow. Streamlit, multi-agent coordination, and deployment remain future stages.
 
 Recommended final scope is a small modular Streamlit application with a deterministic application workflow, SQLite as the source of truth for profile/history/roadmaps/progress, and ChromaDB as a rebuildable retrieval index over curated documents. Keep the current single advisor agent as the default. Add specialist agents only for a user-visible, multi-step task where delegation saves work or produces a distinct review; do not invoke multiple agents for routine deterministic roadmap generation. Deploy as a single-container app on a persistent volume, with credentials injected through deployment secrets. Retain the existing terminal path until the web path has passed acceptance checks.
 
@@ -55,7 +59,7 @@ Existing tests cover skill aliases and comparison, coverage edge cases, roadmap 
 - Knowledge retrieval is a direct MCP file read rather than semantic RAG. Resources are looked up by exact normalized skill from JSON; there are no retrieved chunks, citations, or source metadata in generated answers.
 - Roadmap prerequisite ordering depends on whether prerequisite skills are in the missing set; current skills are not passed into `generate_roadmap`, so already-satisfied prerequisites are not explicit in the roadmap input. Prerequisite/catalog validation and cycles are not surfaced to users.
 - `analyze_skills` validates the outer lists but normalization failures on member types can surface as exceptions; error messages should become consistent at the UI/service boundary.
-- SDK orchestration currently relies on the model to execute the entire sequence. There is no explicit typed workflow state, transition validation, idempotent persistence, or resumable error state.
+- The deterministic analysis is now governed by explicit typed workflow states and checkpoints. Chat remains a direct agent request; multi-turn agent calls are not modeled as durable workflow stages, and incomplete SDK tool sequences are not resumed.
 - Exception reporting is sanitized and useful for the terminal prototype, but no UI-safe error mapping, retry policy, request timeout policy, or rate-limit/backoff behavior is implemented.
 - `requirements.txt` does not pin versions and does not include Streamlit, ChromaDB, or a SQLite migration utility. Runtime compatibility must be proven against selected pinned versions.
 - MCP's `cmd /c npx` launch is Windows-specific. A Linux deployment needs a direct `npx` command or a Node-based sidecar/container arrangement, plus a compatible Node version and package retrieval strategy.
@@ -66,10 +70,10 @@ Existing tests cover skill aliases and comparison, coverage edge cases, roadmap 
 
 | Rubric criterion | Current evidence | Status | Work to earn full marks |
 |---|---|---|---|
-| Presentation — problem and solution (3) | README and Phase 2 report state the student career-planning problem, intended user, outputs, and limits | Strong baseline; final demo flow needed | Refresh presentation/docs around one clear problem, measurable user journey, examples, and explicit limits. Show one end-to-end learner outcome. |
+| Presentation â€” problem and solution (3) | README and Phase 2 report state the student career-planning problem, intended user, outputs, and limits | Strong baseline; final demo flow needed | Refresh presentation/docs around one clear problem, measurable user journey, examples, and explicit limits. Show one end-to-end learner outcome. |
 | Agent framework, custom tools and MCPs (5) | OpenAI Agents SDK agent, four custom function tools, read-only Filesystem MCP | Implemented baseline | Preserve and demo each tool and MCP call. Add stable error handling and explain the boundary: deterministic analysis vs. model language vs. MCP/retrieval. Do not add agents/tools without a demonstrable use. |
 | Persona, reasoning and knowledge (RAG / Memory) (4) | Advisor persona, curated-document RAG and source attribution, SQLite profiles/history/roadmaps/progress | Implemented locally; see live verification notes | Demonstrate retrieved-source citation, restart restoration, profile isolation, saved roadmap, and explicit difference between progress and skill coverage. |
-| Working system and live demo (4) | Terminal flow; Phase 2 report records earlier three-career live runs; offline suite passes now | Partial/needs current acceptance | Streamlit workflow, reliable fallback/error states, deployment smoke check, and recorded current acceptance results across all three paths. |
+| Working system and live demo (4) | Terminal workflow with state checkpoints, memory, RAG, and deterministic offline path | Strong local evidence; deployment pending | Demonstrate one successful workflow, status/resume after interruption, an optional explanation failure, and profile-scoped saved progress. |
 | Individual Q&A and technical understanding (3) | Existing architecture/demo docs and deterministic calculations support explanation | Depends on student demonstration | Provide concise architecture/data-flow explanation, failure/recovery demonstration, and prepared answers on RAG, memory, MCP, agent decisions, privacy, and limits. Keep implementation understandable. |
 | Code quality and documentation (1) | Separate modules, docstrings, tests, README and phase docs | Good baseline | Maintain small modules, typed boundaries, config validation, tests, updated setup/deploy docs, and no committed credentials or generated local DB/index. |
 
@@ -174,7 +178,7 @@ Avoid adding all modules if the implementation does not need them: the minimum u
 6. Include source labels/links adjacent to factual claims in the assistant response and in the Resources page. Preserve citations in saved roadmap/chat records.
 7. Evaluate with a small query set per career: relevant source recall, citation correctness, unsupported-answer checks, and empty/out-of-scope queries. Keep source attribution in the test assertions.
 
-RAG should offer evidence snippets and attribution, not guarantee that a source is current or universally applicable. Record review dates, show them in the UI, and provide a clear “no source found” state. Avoid scraping arbitrary live websites during a user request.
+RAG should offer evidence snippets and attribution, not guarantee that a source is current or universally applicable. Record review dates, show them in the UI, and provide a clear â€œno source foundâ€ state. Avoid scraping arbitrary live websites during a user request.
 
 ## SQLite memory plan
 
@@ -223,7 +227,7 @@ Use Streamlit session state only for transient page/navigation state; SQLite rem
 
 1. **RAG Stage 1 (implemented and verified)**: curated career files, source metadata, stable chunking, persistent Chroma indexing, fixed agent tool, MiniLM integration tests, and live Gemini citation checks are complete. Re-run after knowledge/dependency changes.
 2. **SQLite memory (implemented and tested)**: stdlib versioned schema, profile-scoped storage, completed visible chat history, structured deterministic roadmaps, progress status, explicit acquired-skill confirmation, restart tests, and confirmed profile deletion are complete. Streamlit reset/retention controls remain for the UI stage.
-3. **Workflow state**: implement transitions, validation, checkpoints, safe error classes, retry/resume, and idempotency tests.
+3. **Workflow state (implemented and tested)**: transitions, validation, checkpoints, safe error classes, bounded retry/resume, cancellation, profile freshness checks, idempotent saves, and terminal controls are complete.
 4. **Streamlit UI**: build the five pages over services, preserve CLI, and add page/session smoke tests.
 5. **Bounded agent coordination**: only after the baseline Gemini flow works with new state/RAG; prototype one optional specialist path and evaluate its added value and call cost. Drop it if SDK/Gemini behavior is unreliable or not demonstrably useful.
 6. **Hardening and documentation**: pin compatible versions; document setup, data/privacy, architecture, recovery, demo, and limitations; run offline and live acceptance tests.
@@ -330,4 +334,4 @@ The final implementation is ready for course demo when:
 
 ## Approval checkpoint
 
-This document records the implementation scope and acceptance bar. RAG Stage 1, production MiniLM indexing, persistent retrieval, live Gemini citation checks, and SQLite memory/progress Stage 2 are implemented locally. Streamlit, multi-agent, and deployment features remain unimplemented. The selected Chroma/tokenizers security advisory caveats are recorded in `docs/rag_implementation.md` and must be rechecked before public deployment.
+This document records the implementation scope and acceptance bar. RAG, persistent memory/progress, and workflow state/recovery are implemented locally. Streamlit, multi-agent, and deployment features remain unimplemented. The selected Chroma/tokenizers security advisory caveats are recorded in `docs/rag_implementation.md` and must be rechecked before public deployment.
