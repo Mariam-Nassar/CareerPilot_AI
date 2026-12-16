@@ -50,6 +50,8 @@ def test_agent_and_custom_tool_schemas_build():
     from agent import INSTRUCTIONS
     assert "exact document title" in INSTRUCTIONS
     assert "do not cite links from previous turns" in INSTRUCTIONS
+    assert "future planned steps" in INSTRUCTIONS
+    assert "Never describe a planned prerequisite as met or completed" in INSTRUCTIONS
 
 
 def test_diagnostic_redacts_gemini_credentials(monkeypatch):

@@ -505,6 +505,21 @@ class MemoryStore:
                 "percent": round(100 * completed / total, 1) if total else 0.0,
                 "steps": steps}
 
+    def list_skill_progress(self, profile_id: str) -> list[dict[str, Any]]:
+        """List explicitly recorded learner progress for this profile only."""
+        db = self._connect()
+        try:
+            if not db.execute("SELECT 1 FROM user_profiles WHERE profile_id=?", (profile_id,)).fetchone():
+                raise RecordNotFound("That profile was not found.")
+            rows = db.execute(
+                "SELECT skill,status,confirmed_acquired,updated_at FROM skill_progress "
+                "WHERE profile_id=? ORDER BY updated_at DESC, skill COLLATE NOCASE",
+                (profile_id,),
+            ).fetchall()
+        finally:
+            db.close()
+        return [{**dict(row), "confirmed_acquired": bool(row["confirmed_acquired"])} for row in rows]
+
     def create_workflow(self, profile_id: str, workflow_id: str, workflow_type: str,
                         target_career: str, profile_fingerprint: str, context: dict[str, Any]) -> None:
         """Atomically create a run, its initial checkpoint, and initial event."""

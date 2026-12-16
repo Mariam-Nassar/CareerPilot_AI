@@ -1,9 +1,13 @@
 ﻿# CareerPilot AI Final Implementation Plan
 
-**Status:** RAG Stage 1, SQLite memory/progress Stage 2, and workflow state/recovery Stage 3 implemented. Streamlit, multi-agent coordination, and deployment remain planned.
+**Status:** RAG Stage 1, SQLite memory/progress Stage 2, workflow state/recovery Stage 3, and local Streamlit UI Stage 4 implemented. Multi-agent coordination and deployment remain planned.
 **Audit date:** 2026-12-16  
 **Branch:** `feature/final-implementation`  
 **Working tree before this document:** clean.
+
+### Stage 4 implementation update (2026-12-16)
+
+Added a modular eight-page Streamlit interface over the existing career tools, memory, workflows, Gemini chat, MCP, and RAG. Profile-bound session state resets on profile switch; no private profile data is globally cached. Confirmed acquired skills remain visible after leaving the active roadmap through existing `skill_progress` records. Gemini instructions now distinguish current skills, completed steps, and future prerequisites. Added Streamlit AppTest and UI service tests. The full suite reports **87 passed, 1 skipped**; dependency check and targeted compilation pass. The local server health and app shell returned HTTP 200, and a live UI-service Gemini/RAG chat returned four chunks with matching citations and restored conversation history. No visual browser session was available; desktop/mobile layout remains on the documented manual checklist. See [streamlit_implementation.md](streamlit_implementation.md).
 
 ### Stage 3 implementation update (2026-12-16)
 
@@ -19,7 +23,7 @@ Added curated Markdown guides, a configurable document loader/chunker, persisten
 
 ## Executive summary
 
-CareerPilot provides a terminal prototype with three curated career paths, four deterministic Python tools, one OpenAI Agents SDK agent configured for Gemini, read-only Filesystem MCP, semantic RAG, SQLite memory/progress, and a typed persistent workflow state machine. Deterministic analysis can run offline; the optional model explanation is a separately checkpointed flow. Streamlit, multi-agent coordination, and deployment remain future stages.
+CareerPilot provides a terminal prototype with three curated career paths, four deterministic Python tools, one OpenAI Agents SDK agent configured for Gemini, read-only Filesystem MCP, semantic RAG, SQLite memory/progress, and a typed persistent workflow state machine. Deterministic analysis can run offline; the optional model explanation is a separately checkpointed flow. Multi-agent coordination and deployment remain future stages.
 
 Recommended final scope is a small modular Streamlit application with a deterministic application workflow, SQLite as the source of truth for profile/history/roadmaps/progress, and ChromaDB as a rebuildable retrieval index over curated documents. Keep the current single advisor agent as the default. Add specialist agents only for a user-visible, multi-step task where delegation saves work or produces a distinct review; do not invoke multiple agents for routine deterministic roadmap generation. Deploy as a single-container app on a persistent volume, with credentials injected through deployment secrets. Retain the existing terminal path until the web path has passed acceptance checks.
 
@@ -211,24 +215,18 @@ Keep one advisor agent as the routine default. The four deterministic tools plus
 
 Use SDK handoff/agent-as-tool only after the existing SDK version and Gemini-compatible execution path are proven. A coordinator decides whether the request warrants delegation; common profile analysis, saved roadmap display, progress updates, and simple follow-ups should not trigger specialist calls. Limit delegation to one optional specialist call per user request, reuse the existing retrieval result, set turn/time budgets, and provide a deterministic fallback. Log agent names, task category, duration, and result status, not private reasoning. Add tests asserting that simple requests invoke no specialists and complex requests invoke only the intended bounded specialist.
 
-## Streamlit interface plan
+## Streamlit interface (implemented in Stage 4)
 
-Implement five navigable pages, all backed by application services rather than page-local business logic:
+`app.py` renders onboarding and eight navigable pages: Dashboard, Skill Analysis, My Roadmap, Learning Resources, AI Career Advisor, My Progress, Workflow Monitor, and Profile Settings. `ui/services.py` delegates to the existing deterministic tools, SQLite store, workflow state machine, Gemini agent, MCP, and RAG. Session state holds transient navigation/profile references only; profile data remains SQLite-backed and no private data is globally cached.
 
-- **Dashboard**: profile selector or anonymous profile creation, target career, current coverage (with disclaimer), active roadmap summary, and next action.
-- **Roadmap**: create/regenerate with validated career, skills, and level; show ordered steps, priorities, practice activities, resource links, source attribution, and save status.
-- **Resources**: browse/filter curated links and RAG sources by career/skill/difficulty; display provider, URL, and review date; show empty state.
-- **AI Chat**: ask follow-ups using the selected persisted conversation; retain visible messages and citations, show safe retry/rate-limit status, and support new conversation/reset.
-- **Progress**: mark roadmap steps started/completed, show completion counts and simple trend/history, save progress to SQLite, and permit correction.
-
-Use Streamlit session state only for transient page/navigation state; SQLite remains canonical. Validate all controls server-side and constrain text lengths. Add accessible labels, clear loading/errors, and prevent an unhandled API exception from crashing the whole page.
+The UI is local-only, binds to `127.0.0.1`, and retains the terminal entry point. Detailed implementation and manual browser acceptance are documented in `docs/streamlit_implementation.md`.
 
 ## Implementation stages
 
 1. **RAG Stage 1 (implemented and verified)**: curated career files, source metadata, stable chunking, persistent Chroma indexing, fixed agent tool, MiniLM integration tests, and live Gemini citation checks are complete. Re-run after knowledge/dependency changes.
-2. **SQLite memory (implemented and tested)**: stdlib versioned schema, profile-scoped storage, completed visible chat history, structured deterministic roadmaps, progress status, explicit acquired-skill confirmation, restart tests, and confirmed profile deletion are complete. Streamlit reset/retention controls remain for the UI stage.
+2. **SQLite memory (implemented and tested)**: stdlib versioned schema, profile-scoped storage, completed visible chat history, structured deterministic roadmaps, progress status, explicit acquired-skill confirmation, restart tests, and confirmed profile deletion are complete. Streamlit profile-switch reset and UI session handling were added in Stage 4.
 3. **Workflow state (implemented and tested)**: transitions, validation, checkpoints, safe error classes, bounded retry/resume, cancellation, profile freshness checks, idempotent saves, and terminal controls are complete.
-4. **Streamlit UI**: build the five pages over services, preserve CLI, and add page/session smoke tests.
+4. **Streamlit UI (implemented and tested)**: eight local pages reuse existing services, preserve the CLI, and have AppTest/service coverage.
 5. **Bounded agent coordination**: only after the baseline Gemini flow works with new state/RAG; prototype one optional specialist path and evaluate its added value and call cost. Drop it if SDK/Gemini behavior is unreliable or not demonstrably useful.
 6. **Hardening and documentation**: pin compatible versions; document setup, data/privacy, architecture, recovery, demo, and limitations; run offline and live acceptance tests.
 7. **Deployment validation**: containerize, mount persistent storage, inject secrets, run health/smoke checks, and rehearse restart recovery before presenting.
@@ -307,7 +305,7 @@ No target host has been selected or tested yet, so deployment compatibility rema
 The final implementation is ready for course demo when:
 
 - Existing terminal behavior and all four existing tool functions remain available and their current tests continue passing.
-- A student can complete each of the five Streamlit pages with data persisted across restart.
+- All eight Streamlit pages render against profile-scoped persisted records; deterministic career workflows persist across app and process restarts.
 - Every roadmap percentage is computed by deterministic code, labeled as curated-list coverage, and never presented as employability.
 - RAG-backed claims carry correct source attribution; missing retrieval is stated plainly with no fabricated source.
 - SQLite profile, conversation, roadmap, and progress writes satisfy schema constraints and reset behavior.
@@ -334,4 +332,4 @@ The final implementation is ready for course demo when:
 
 ## Approval checkpoint
 
-This document records the implementation scope and acceptance bar. RAG, persistent memory/progress, and workflow state/recovery are implemented locally. Streamlit, multi-agent, and deployment features remain unimplemented. The selected Chroma/tokenizers security advisory caveats are recorded in `docs/rag_implementation.md` and must be rechecked before public deployment.
+This document records implementation status and the remaining scope. RAG, persistent memory/progress, workflow state/recovery, and the local Streamlit UI are implemented. Multi-agent coordination and deployment remain unimplemented. The selected Chroma/tokenizers security advisory caveats are recorded in `docs/rag_implementation.md` and must be rechecked before public deployment.

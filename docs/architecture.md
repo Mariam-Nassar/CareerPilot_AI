@@ -4,8 +4,16 @@
 
 ```mermaid
 flowchart TD
-  User[User in terminal] --> Main[main.py profile and chat loop]
-  Main --> Workflow[workflow.py WorkflowService]
+  TerminalUser[User in terminal] --> Main[main.py terminal interface]
+  BrowserUser[User in local browser] --> UI[app.py Streamlit pages]
+  UI --> UIServices[ui/services.py]
+  UIServices --> Workflow[workflow.py WorkflowService]
+  UIServices --> MemoryAPI[memory_store.py]
+  MemoryAPI --> DB[(SQLite v2 memory and workflow store)]
+  UIServices --> Chat[Existing Gemini agent and chat]
+  Chat --> Agent[CareerPilot agent]
+  Main --> Workflow
+  Main --> MemoryAPI
   Workflow --> Tools[Deterministic career tools]
   Workflow --> DB[(SQLite v2 memory and workflow store)]
   DB --> Profile[Profiles, chat, roadmaps, progress, checkpoints]
@@ -21,7 +29,8 @@ flowchart TD
   Chroma --> Guides[data/knowledge Markdown]
   Roadmap --> ResourcesJSON[(data/resources.json)]
   Resources --> ResourcesJSON
-  Agent --> Main --> User
+  Agent --> Main --> TerminalUser
+  Agent --> UI
 ```
 
 ## Agent workflow
@@ -54,4 +63,4 @@ Career definitions include descriptions, required skills, categories, priority, 
 
 ## Future extension points
 
-Career and resource access is separated from terminal interaction and analysis. A future Streamlit front end can reuse `WorkflowService` status/result/retry APIs; multi-agent coordination remains a separate optional future stage.
+Career and resource rules remain in deterministic tools, SQLite, and the workflow service. Both terminal and Streamlit interfaces call those shared boundaries. Streamlit transient state is per browser session, profile data stays in SQLite, and no private profile data is globally cached. Multi-agent coordination and public deployment remain future stages. See [streamlit_implementation.md](streamlit_implementation.md).

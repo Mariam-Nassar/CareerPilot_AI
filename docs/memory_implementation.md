@@ -22,8 +22,8 @@ Progress statuses are `not_started`, `in_progress`, and `completed`. The summary
 
 1. Configure `.env` from `.env.example`; keep credentials out of source control.
 2. Install dependencies using `python -m pip install -r requirements.txt`.
-3. Run `python main.py` and create or select a local profile.
-4. Use menu options to generate a roadmap, view it, update progress, and chat. Viewing saved data does not require the model API.
+3. Run `python main.py` for the terminal UI or `streamlit run app.py` for the local web UI, then create or select a local profile.
+4. Use the selected interface to generate a roadmap, view it, update progress, and chat. Viewing saved data does not require the model API.
 
 The menu includes profile creation/resumption, analysis, saved roadmap, progress, chat, profile update, profile switch, and confirmed deletion. Chat uses deterministic local routing only for numeric progress summaries and simple next-step questions. A next-step answer selects the first incomplete roadmap step whose prerequisites are satisfied by either current profile skills or completed roadmap steps; it returns the saved objective/resource and clearly distinguishes those two records. Broader learning questions continue through Gemini and RAG. Invalid selections are rejected and can be retried. Missing API configuration disables only AI chat/explanations; deterministic calculations and saved learning data remain available. Database lock or storage errors surface as bounded local-memory messages; writes roll back rather than partially saving a roadmap or turn.
 

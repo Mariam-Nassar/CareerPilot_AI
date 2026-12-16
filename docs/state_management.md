@@ -72,7 +72,7 @@ Only structured local values and tool names are persisted. API credentials, hidd
 5. Validate that matched and missing skills account for the curated list, the percentage matches the counts, roadmap steps match missing skills, and each missing skill has a resource result group.
 6. Save the roadmap and transition to `COMPLETED`.
 
-Every successful transition persists a run state, a full context checkpoint, and a transition event in one transaction. Analysis and progress display do not need Gemini. `WorkflowService.status()` exposes current state, completed and remaining stages, execution status, retries, safe error summary, and timestamps. `validated_results()` exposes structured results only for a validated completed analysis, ready for a future UI service.
+Every successful transition persists a run state, a full context checkpoint, and a transition event in one transaction. Analysis and progress display do not need Gemini. `WorkflowService.status()` exposes current state, completed and remaining stages, execution status, retries, safe error summary, and timestamps. `validated_results()` exposes structured results only for a validated completed analysis; the Streamlit UI consumes the workflow status and structured records.
 
 ## Optional Gemini explanation
 
@@ -106,9 +106,9 @@ The Gemini HTTP client for the separate explanation workflow has its internal re
 
 ## Terminal and observability
 
-Menu item 1 runs and displays real state transitions and saves the deterministic roadmap. The existing profile, roadmap, progress, chat, edit, switch, and confirmed-delete actions remain. Menu item 8 lists prior workflows for the active profile and supports status inspection, resume, and cancellation; exit is menu item 9. Pressing Ctrl+C during a deterministic stage is handled as a safe cancellation.
+Terminal menu item 1 and the Streamlit Skill Analysis page run and display real state transitions and save the deterministic roadmap. The existing profile, roadmap, progress, chat, edit, switch, and confirmed-delete actions remain. Menu item 8 lists prior workflows for the active profile and supports status inspection, resume, and cancellation; exit is menu item 9. Pressing Ctrl+C during a deterministic stage is handled as a safe cancellation.
 
-Logs include workflow ID/type, state transitions, stage duration, retry count/delay, cancellation, and executed tool names. They omit profile contents, credentials, model prompts/results, and reasoning. The status/results methods have no terminal dependency and can be called by a future Streamlit layer.
+Logs include workflow ID/type, state transitions, stage duration, retry count/delay, cancellation, and executed tool names. They omit profile contents, credentials, model prompts/results, and reasoning. The status/results methods have no terminal dependency and are reused by the Streamlit workflow monitor.
 
 ## Tests and live verification
 
@@ -122,6 +122,6 @@ Automated tests cover the v1 migration, constraints, valid/invalid transitions, 
 
 ## Limitations and Streamlit readiness
 
-The state machine runs synchronously in a single local CLI process; it is not a background job queue or distributed lock. The SQLite profile selector is not authentication. A SIGKILL/power loss can leave a stage in progress, which is intentionally resumed from its last checkpoint; the in-flight deterministic calculation may run again. Agent explanation resume invokes a fresh model run. A future Streamlit interface can reuse `WorkflowService.start_analysis`, `status`, `resume`, `cancel`, `validated_results`, and `run_agent_explanation`, but should run long operations in a managed background task if request timeouts require it.
+The state machine runs synchronously in one local CLI or Streamlit process; it is not a background job queue or distributed lock. The SQLite profile selector is not authentication. A SIGKILL/power loss can leave a stage in progress, which is intentionally resumed from its last checkpoint; the in-flight deterministic calculation may run again. Agent explanation resume invokes a fresh model run. The Streamlit interface reuses `WorkflowService.start_analysis`, `status`, `resume`, `cancel`, `validated_results`, and `run_agent_explanation`. It currently runs operations synchronously in the single local app process; a managed background task would be needed if deployment request timeouts require it.
 
 The workflow is easy to explain: SQLite persists explicit state and validated Python results; deterministic tools own career math; Gemini is an optional explanation step; MCP remains read-only; Chroma remains a separate semantic retrieval store. This is substantial state management because state gates execution, validates inputs/results, enables restart, and prevents duplicate roadmap side effects—not only a progress indicator.

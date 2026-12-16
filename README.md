@@ -1,6 +1,6 @@
 # CareerPilot AI — Phase 2
 
-CareerPilot is a terminal-based career advisory demo for students and recent graduates. It compares a user's skills with a small curated starter list for AI Engineer, Data Scientist, or Data Analyst, calculates coverage, and suggests an ordered learning plan.
+CareerPilot is a career advisory demo for students and recent graduates. It compares a user's skills with a small curated starter list for AI Engineer, Data Scientist, or Data Analyst, calculates coverage, and suggests an ordered learning plan. Stage 4 adds a local Streamlit interface while preserving the terminal app. See [docs/streamlit_implementation.md](docs/streamlit_implementation.md).
 
 ## Problem and intended users
 
@@ -16,21 +16,26 @@ It can be hard to turn a career goal into concrete next steps. CareerPilot provi
 - SQLite-backed anonymous profiles, chat history, structured saved roadmaps, and self-reported learning progress.
 - Versioned SQLite workflow runs, validated state transitions, durable checkpoints, resume/cancel controls, and idempotent roadmap saves.
 - Interactive terminal menu for profile selection, analysis, saved roadmap review, progress, AI chat, and profile management.
+- Streamlit workspace with Dashboard, Skill Analysis, My Roadmap, Learning Resources, AI Career Advisor, My Progress, Workflow Monitor, and Profile Settings.
 - Offline unit tests that do not need API credentials; the live Gemini check is skipped unless a key is configured.
 
 ## Technology
 
-Python 3.10+, OpenAI Agents SDK, Gemini API through Google's OpenAI-compatible endpoint, custom Python function tools, Filesystem MCP server, ChromaDB 1.5.9, tokenizers 0.23.3, ONNX Runtime 1.32.0, local MiniLM embeddings, JSON, python-dotenv, pytest, Git.
+Python 3.10+, OpenAI Agents SDK, Gemini API through Google's OpenAI-compatible endpoint, custom Python function tools, Filesystem MCP server, ChromaDB 1.5.9, tokenizers 0.23.3, ONNX Runtime 1.32.0, local MiniLM embeddings, Streamlit 1.68.0, Plotly 7.2.0, JSON, python-dotenv, pytest, Git.
 
 ## Architecture and workflow
 
 ```mermaid
 flowchart LR
-  U[Terminal user] --> UI[Terminal menu]
+  U[User] --> UI[Terminal menu]
+  U --> WEB[Streamlit app]
   UI --> W[Typed WorkflowService]
+  WEB --> SERVICES[Shared UI services]
+  SERVICES --> W
   W --> T[Deterministic career tools]
   W --> DB[(SQLite memory and workflow checkpoints)]
   UI --> A[Optional CareerPilot agent]
+  SERVICES --> A
   A --> M[Filesystem MCP read-only data access]
   M --> C[(careers.json)]
   A --> T[Python function tools]
@@ -47,11 +52,13 @@ The deterministic workflow validates inputs, runs the existing Python tools, val
 ## Project layout
 
 ```text
-main.py, agent.py, tools.py, mcp_config.py, config.py, memory_store.py, workflow.py
+app.py, main.py, agent.py, tools.py, mcp_config.py, config.py, memory_store.py, workflow.py
+ui/session.py, ui/services.py, ui/components.py, ui/styles.py, ui/views/*.py
 rag_config.py, rag_documents.py, rag_store.py, rag_retrieval.py, rag_tools.py, index_knowledge.py
 data/careers.json, data/resources.json, data/knowledge/*.md
 tests/test_tools.py, tests/test_agent.py, tests/test_memory_store.py, tests/test_rag.py, tests/test_workflow.py
-docs/architecture.md, docs/state_management.md, docs/memory_implementation.md, docs/phase2_report.md, docs/demo_scenarios.md
+tests/test_ui_services.py, tests/test_streamlit_app.py
+docs/architecture.md, docs/state_management.md, docs/streamlit_implementation.md, docs/memory_implementation.md, docs/phase2_report.md, docs/demo_scenarios.md
 ```
 
 ## Install and configure
@@ -79,6 +86,14 @@ The `tokenizers==0.23.3` pin is required because ChromaDB 1.5.9 uses the Tokeniz
 python main.py
 ```
 
+Or start the local web interface:
+
+```powershell
+streamlit run app.py
+```
+
+The Streamlit configuration binds to `127.0.0.1` by default. Do not expose the app publicly; local profile selection is not authentication.
+
 Create or select an anonymous local profile, then use the menu to run a checkpointed analysis, view the saved roadmap, update progress, chat, or inspect/resume/cancel prior workflows. The deterministic workflow does not require Gemini; an optional Gemini explanation begins only after the roadmap is saved. Set `CAREERPILOT_DB_PATH` to change the local SQLite file, `CAREERPILOT_HISTORY_LIMIT` to change restored completed chat turns (default 8), `CAREERPILOT_WORKFLOW_MAX_RETRIES` to set retries per run (default 2), and `CAREERPILOT_WORKFLOW_BACKOFF_SECONDS` for the base retry delay (default 0.2). The profile selector is not authentication; do not enter personal identifiers. The default database path is `data/careerpilot_memory.sqlite3` and is ignored by Git. Schema v1 databases migrate transactionally to v2 on startup without deleting existing memory.
 
 ## Tests
@@ -87,21 +102,22 @@ Create or select an anonymous local profile, then use the menu to run a checkpoi
 python -m pytest
 ```
 
-Offline custom-tool tests need no API key. The live agent test is deliberately skipped by pytest because it uses API quota. End-to-end Gemini and MCP scenarios have been run manually; see the Phase 2 report.
+The UI uses Streamlit `1.68.0` and Plotly `7.2.0`, compatible with the project Python 3.13 environment. Offline custom-tool tests need no API key. The live agent test is deliberately skipped by pytest because it uses API quota. End-to-end Gemini and MCP scenarios have been run manually; see the Phase 2 report.
 
 RAG tests include offline document/chunk/source checks, a Chroma vector-store fixture test, and a real MiniLM integration test. The latter creates a temporary persistent index with the downloaded ONNX model, tests natural-language retrieval for all three careers and an unrelated query, checks 384-dimensional finite vectors, verifies re-indexing and process-restart persistence, and does not modify the ignored production index.
 
 ## Current status and limitations
 
-- Implemented: JSON knowledge base, curated Markdown career guides, deterministic Python tools, persistent ChromaDB retrieval, SQLite profile/chat/roadmap/progress memory, checkpointed workflow state and recovery, terminal menu, SDK agent and MCP configuration, docs, offline tests.
+- Implemented: JSON knowledge base, curated Markdown career guides, deterministic Python tools, persistent ChromaDB retrieval, SQLite profile/chat/roadmap/progress memory, checkpointed workflow state and recovery, terminal menu, local Streamlit interface, SDK agent and MCP configuration, docs, automated tests.
 - Verified locally: Python 3.13.13 / Windows x64 with ChromaDB 1.5.9, ONNX Runtime 1.32.0 and tokenizers 0.23.3. The production index contains 3 documents and 34 chunks, with 384 dimensional finite MiniLM vectors. Repeated indexing kept the count at 34; fresh-process retrieval and citation checks passed.
 - Verified Stage 3: 61 tests passed and 1 opt-in live-agent test was skipped; dependency and targeted compilation checks passed. A temporary copy of the existing v1 SQLite database migrated to v2 with its profile, conversation, message, roadmap, step, and progress counts preserved. All three deterministic workflows, Gemini explanation with MCP and the four existing tools, and live career RAG citation-to-metadata checks passed. The unrelated question returned no citation. Detailed results are in [docs/state_management.md](docs/state_management.md).
+- Verified Stage 4: 87 tests passed and 1 opt-in live-agent test was skipped. All eight Streamlit pages passed AppTest; the local app shell and health endpoint returned HTTP 200. A live UI-service Gemini/RAG chat invoked retrieval, returned four chunks, cited URLs matching retrieved metadata, and restored its completed turn. No visual browser session was used; desktop/mobile layout remains for manual verification. See [docs/streamlit_implementation.md](docs/streamlit_implementation.md).
 - Verified live: Gemini invoked `search_career_knowledge` for three supported career questions and one unrelated question. All supported answers cited URLs returned by the current retrieval; the unrelated query returned no chunks and the response included no citations. The original skill workflow also completed in 7 model turns using MCP and all four original custom tools.
 - Verified locally: tool schemas construct with Agents SDK 0.26.2; all four custom tools were invoked; Filesystem MCP read-only access and career retrieval worked (see phase 2 report).
 - Verified live: all three requested career scenarios completed twice, each in 7 model turns, with MCP and all four custom tools. Each final response passed checks for analysis, percentage, roadmap, and resources. Gemini requested the career file twice per run; both reads were executed and their tool call IDs matched the corresponding responses. See the Phase 2 report for details.
-- Planned, not implemented: Streamlit UI, multi-agent coordination, public deployment, broader resource retrieval and expanded evaluation.
+- Planned, not implemented: multi-agent coordination, public deployment, broader resource retrieval and expanded evaluation. The Streamlit app is local-only and has no public authentication.
 - Skill catalogs and resource selections are small educational examples and may not reflect every employer's needs.
 
 ## Future development
 
-Streamlit, multi-agent coordination, deployment, resource updates, and broader evaluation remain future work. Workflow recovery is documented in [docs/state_management.md](docs/state_management.md), SQLite memory in [docs/memory_implementation.md](docs/memory_implementation.md), and retrieval setup in [docs/rag_implementation.md](docs/rag_implementation.md).
+Multi-agent coordination, deployment, resource updates, and broader evaluation remain future work. Workflow recovery is documented in [docs/state_management.md](docs/state_management.md), SQLite memory in [docs/memory_implementation.md](docs/memory_implementation.md), retrieval setup in [docs/rag_implementation.md](docs/rag_implementation.md), and the web interface in [docs/streamlit_implementation.md](docs/streamlit_implementation.md).
