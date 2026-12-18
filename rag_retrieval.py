@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from rag_config import DEFAULT_TOP_K, MAX_COSINE_DISTANCE, MAX_TOP_K
-from rag_store import open_collection
+from rag_store import open_vector_store
+from rag_embeddings import embed_texts
 from rag_documents import CAREERS
 
 
@@ -19,14 +20,14 @@ def search_knowledge(query: str, career: str, top_k: int = DEFAULT_TOP_K,
     if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= MAX_TOP_K:
         raise ValueError(f"top_k must be an integer between 1 and {MAX_TOP_K}.")
     try:
-        selected = collection or open_collection()
+        selected = collection or open_vector_store()
         if selected.count() == 0:
-            return {"results": [], "message": "The career knowledge collection is empty. Run the indexing command first."}
-        query = {"query_embeddings": [_query_embedding]} if _query_embedding is not None else {"query_texts": [query.strip()]}
-        raw = selected.query(**query, n_results=top_k, where={"career": career},
+            return {"results": [], "message": "The career knowledge index is empty. Run the indexing command first."}
+        vector = _query_embedding if _query_embedding is not None else embed_texts([query.strip()])[0]
+        raw = selected.query(query_embeddings=[vector], n_results=top_k, where={"career": career},
                              include=["documents", "metadatas", "distances"])
     except Exception as exc:
-        raise RuntimeError(f"Career knowledge search failed: {exc}") from exc
+        raise RuntimeError(f"Career knowledge search failed ({type(exc).__name__}). Check the local MiniLM cache and vector database path.") from exc
     results = []
     ids = (raw.get("ids") or [[]])[0]
     documents = (raw.get("documents") or [[]])[0]

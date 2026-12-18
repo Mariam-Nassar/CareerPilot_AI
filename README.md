@@ -1,10 +1,14 @@
-# CareerPilot AI — Phase 2
+# Pathfinders — Career Development Workspace
 
-CareerPilot is a career advisory demo for students and recent graduates. It compares a user's skills with a small curated starter list for AI Engineer, Data Scientist, or Data Analyst, calculates coverage, and suggests an ordered learning plan. Stage 4 adds a local Streamlit interface while preserving the terminal app. See [docs/streamlit_implementation.md](docs/streamlit_implementation.md).
+**Find your path. Build your future.** Pathfinders is an **AI-Powered Career Development Platform** for exploring three technology careers through curated skill analysis, personalized roadmaps, AI guidance, and progress tracking. A compass logo and favicon live in `assets/`.
+
+![Pathfinders logo](assets/pathfinders_logo.svg)
+
+Pathfinders is a career advisory demo for students and recent graduates. It compares a user's skills with a small curated starter list for AI Engineer, Data Scientist, or Data Analyst, calculates coverage, and suggests an ordered learning plan. Stage 4 adds a local Streamlit interface while preserving the terminal app. See [docs/streamlit_implementation.md](docs/streamlit_implementation.md).
 
 ## Problem and intended users
 
-It can be hard to turn a career goal into concrete next steps. CareerPilot provides a simple, explainable starting point for learners exploring one of three technology careers. Its skill percentage describes coverage of this project's curated list only; it does not estimate employability or professional competence. The lists are educational starters, not universal or live job-market research.
+It can be hard to turn a career goal into concrete next steps. Pathfinders provides a simple, explainable starting point for learners exploring one of three technology careers. Its skill percentage describes coverage of this project's curated list only; it does not estimate employability or professional competence. The lists are educational starters, not universal or live job-market research.
 
 ## Features
 
@@ -12,17 +16,18 @@ It can be hard to turn a career goal into concrete next steps. CareerPilot provi
 - Alias-aware skill comparison, percentage calculation, prerequisite-aware roadmap, and resource lookup through Python tools.
 - OpenAI Agents SDK Supervisor with bounded Skill Analyst, Learning Planner, and Knowledge Advisor specialists using Gemini.
 - Filesystem MCP retrieval from a server restricted to `data/`, launched read-only.
-- Persistent ChromaDB RAG over curated career guides, using local ONNX MiniLM embeddings and source-attributed results.
+- Persistent SQLite semantic retrieval over curated career guides, using real local ONNX MiniLM embeddings and verified source attribution.
 - SQLite-backed anonymous profiles, chat history, structured saved roadmaps, and self-reported learning progress.
 - Versioned SQLite workflow runs, validated state transitions, durable checkpoints, resume/cancel controls, and idempotent roadmap saves.
 - Profile-scoped multi-agent execution traces; only final completed responses appear in conversation history.
 - Interactive terminal menu for profile selection, analysis, saved roadmap review, progress, AI chat, and profile management.
 - Streamlit workspace with Dashboard, Skill Analysis, My Roadmap, Learning Resources, AI Career Advisor, My Progress, Workflow Monitor, and Profile Settings.
+- Separate React/Vite/Tailwind web frontend with the Emerald & Forest light/dark theme, landing page, four-step onboarding, and the same eight profile-scoped workspace pages, backed by a FastAPI adapter that serves the production SPA.
 - Offline unit tests that do not need API credentials; the live Gemini check is skipped unless a key is configured.
 
 ## Technology
 
-Python 3.10+, OpenAI Agents SDK, Gemini API through Google's OpenAI-compatible endpoint, custom Python function tools, Filesystem MCP server, ChromaDB 1.5.9, tokenizers 0.23.3, ONNX Runtime 1.32.0, local MiniLM embeddings, Streamlit 1.68.0, Plotly 7.2.0, JSON, python-dotenv, pytest, Git.
+Python 3.13, OpenAI Agents SDK, Gemini API through Google's OpenAI-compatible endpoint, four custom Python tools, read-only Filesystem MCP, SQLite memory and vector retrieval, tokenizers 0.23.3, ONNX Runtime 1.32.0, NumPy 2.5.5, local MiniLM embeddings, Streamlit 1.68.0, Plotly 7.2.0, JSON, python-dotenv, pytest, Git.
 
 ## Architecture and workflow
 
@@ -47,7 +52,7 @@ flowchart LR
   T --> R[(resources.json)]
   T --> O[Skill comparison, coverage, roadmap]
   KA --> Q[search_career_knowledge]
-  Q --> V[(Persistent ChromaDB)]
+  Q --> V[(SQLite MiniLM vector index)]
   V --> K[data/knowledge career guides]
   SUP --> W[Chat workflow and execution events]
   W --> DB
@@ -60,12 +65,16 @@ The deterministic workflow validates inputs, runs the existing Python tools, val
 
 ```text
 app.py, main.py, agent.py, tools.py, mcp_config.py, config.py, memory_store.py, workflow.py
+api/main.py, api/schemas.py
+frontend/src/App.tsx, frontend/src/services/api.ts, frontend/src/components/*, frontend/src/pages/*
+frontend/package.json, frontend/package-lock.json, frontend/vite.config.ts
 ui/session.py, ui/services.py, ui/components.py, ui/styles.py, ui/views/*.py
 rag_config.py, rag_documents.py, rag_store.py, rag_retrieval.py, rag_tools.py, index_knowledge.py
 data/careers.json, data/resources.json, data/knowledge/*.md
 tests/test_tools.py, tests/test_agent.py, tests/test_memory_store.py, tests/test_rag.py, tests/test_workflow.py
 tests/test_ui_services.py, tests/test_streamlit_app.py, tests/test_multi_agent.py
 docs/architecture.md, docs/multi_agent_implementation.md, docs/state_management.md, docs/streamlit_implementation.md, docs/memory_implementation.md, docs/phase2_report.md, docs/demo_scenarios.md
+docs/frontend_implementation.md, docs/ui_redesign.md
 ```
 
 ## Install and configure
@@ -80,12 +89,12 @@ docs/architecture.md, docs/multi_agent_implementation.md, docs/state_management.
    ```
 
 3. Copy `.env.example` to `.env` and set `GEMINI_API_KEY` to a Gemini API key from Google AI Studio. Keep `.env` private. Optionally set `GEMINI_MODEL`; the default is `gemini-3.5-flash-lite`.
-4. The default local embedding model may be downloaded by Chroma the first time it is indexed. Build or refresh the local persistent retrieval index with `python index_knowledge.py`.
+4. The local MiniLM ONNX model may be downloaded on first use if its verified cache is absent. Build or refresh the persistent SQLite vector index with `python index_knowledge.py`.
 5. The first MCP startup uses `npx -y @modelcontextprotocol/server-filesystem`; internet access is needed to obtain the package if it is not cached.
 
-The model name requested for this project, `gemini-3.5-flash`, is not listed in Google's current model catalog. CareerPilot therefore defaults to the documented stable `gemini-3.5-flash-lite`; override it with another supported model if needed. The agent uses `AsyncOpenAI` and `OpenAIChatCompletionsModel` with `https://generativelanguage.googleapis.com/v1beta/openai/`. SDK tracing is disabled to avoid sending telemetry to OpenAI or needing a separate OpenAI key. On Windows, `agent.py` starts the filesystem server through `cmd /c npx` and grants it only the absolute `data/` path. Server `--read-only` mode removes write tools, and the SDK filter exposes only file/directory reading tools. Set `CAREERPILOT_AGENT_MODE=single_agent` in `.env` to use the preserved single-agent Streamlit chat fallback; `multi_agent` is the default.
+The model name requested for this project, `gemini-3.5-flash`, is not listed in Google's current model catalog. Pathfinders therefore defaults to the documented stable `gemini-3.5-flash-lite`; override it with another supported model if needed. The agent uses `AsyncOpenAI` and `OpenAIChatCompletionsModel` with `https://generativelanguage.googleapis.com/v1beta/openai/`. SDK tracing is disabled to avoid sending telemetry to OpenAI or needing a separate OpenAI key. On Windows, `agent.py` starts the filesystem server through `cmd /c npx` and grants it only the absolute `data/` path. Server `--read-only` mode removes write tools, and the SDK filter exposes only file/directory reading tools. Set `CAREERPILOT_AGENT_MODE=single_agent` in `.env` to use the preserved single-agent Streamlit chat fallback; `multi_agent` is the default.
 
-The `tokenizers==0.23.3` pin is required because ChromaDB 1.5.9 uses the Tokenizers v0 `enable_truncation` and `enable_padding` methods, which are removed in Tokenizers 1.0. Details and security caveats are documented in [docs/rag_implementation.md](docs/rag_implementation.md).
+The active RAG embedder calls the verified Tokenizers v0 API directly and uses real ONNX MiniLM embeddings. ChromaDB was removed from production after the dependency advisory review; existing local Chroma files remain untouched. See [docs/rag_implementation.md](docs/rag_implementation.md).
 
 ## Run
 
@@ -99,9 +108,23 @@ Or start the local web interface:
 streamlit run app.py
 ```
 
-The Streamlit configuration binds to `127.0.0.1` by default. Do not expose the app publicly; local profile selection is not authentication.
+The React development interface uses the same Python services through FastAPI. Browser account authentication is enabled by default; create a demo account with a synthetic email and password. Start these in two terminals from the project root:
 
-Create or select an anonymous local profile, then use the menu to run a checkpointed analysis, view the saved roadmap, update progress, chat, or inspect/resume/cancel prior workflows. The deterministic workflow does not require Gemini; an optional Gemini explanation begins only after the roadmap is saved. Set `CAREERPILOT_DB_PATH` to change the local SQLite file, `CAREERPILOT_HISTORY_LIMIT` to change restored completed chat turns (default 8), `CAREERPILOT_WORKFLOW_MAX_RETRIES` to set retries for the existing workflows (default 2), and `CAREERPILOT_WORKFLOW_BACKOFF_SECONDS` for the base retry delay (default 0.2). Coordinated chat uses one bounded workflow retry. The profile selector is not authentication; do not enter personal identifiers. The default database path is `data/careerpilot_memory.sqlite3` and is ignored by Git. Schema v1 databases migrate transactionally to v2 on startup without deleting existing memory.
+```powershell
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+```powershell
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1
+```
+
+Open the Vite URL printed in the terminal, select **Sign up**, and create a synthetic demo account. Registration leads to career onboarding; future logins return to that account's saved dashboard. Account credentials are stored in the same SQLite database as a one-way Argon2id password hash, and session tokens are random, HttpOnly cookies stored server-side as SHA-256 digests. Existing profiles are preserved but are not automatically assigned to accounts. `PATHFINDERS_ACCOUNT_AUTH=false` is available only for local compatibility access to old anonymous profiles; do not use it for shared or public access. Frontend setup, API routes, testing, browser review, and known limitations are documented in [docs/frontend_implementation.md](docs/frontend_implementation.md).
+
+The Streamlit configuration binds to `127.0.0.1` by default. It remains a local interface; do not expose it publicly. The React/FastAPI app uses individual accounts. Public mode additionally requires HTTPS cookies, persistent storage, same-origin checks, and the Gemini secret.
+
+After sign-in, create or select a career profile, then use the workspace to run a checkpointed analysis, view the saved roadmap, update progress, chat, or inspect/resume/cancel prior workflows. The deterministic workflow does not require Gemini; an optional Gemini explanation begins only after the roadmap is saved. Set `CAREERPILOT_DB_PATH` to change the local SQLite file, `CAREERPILOT_HISTORY_LIMIT` to change restored completed chat turns (default 8), `CAREERPILOT_WORKFLOW_MAX_RETRIES` to set retries for existing workflows (default 2), and `CAREERPILOT_WORKFLOW_BACKOFF_SECONDS` for the base retry delay (default 0.2). Coordinated chat uses one bounded workflow retry. The default database path is `data/careerpilot_memory.sqlite3` and is ignored by Git. Existing memory migrations remain additive; account tables have a separate idempotent schema marker, and existing profiles are deliberately unassigned.
 
 ## Tests
 
@@ -111,21 +134,18 @@ python -m pytest
 
 The UI uses Streamlit `1.68.0` and Plotly `7.2.0`, compatible with the project Python 3.13 environment. Offline custom-tool tests need no API key. The live agent test is deliberately skipped by pytest because it uses API quota. End-to-end Gemini and MCP scenarios have been run manually; see the Phase 2 report.
 
-RAG tests include offline document/chunk/source checks, a Chroma vector-store fixture test, and a real MiniLM integration test. The latter creates a temporary persistent index with the downloaded ONNX model, tests natural-language retrieval for all three careers and an unrelated query, checks 384-dimensional finite vectors, verifies re-indexing and process-restart persistence, and does not modify the ignored production index.
+RAG tests include offline document/chunk/source checks, a SQLite vector-store fixture test, and a real MiniLM integration test. The latter creates a temporary persistent index with the downloaded ONNX model, tests natural-language retrieval for all three careers and an unrelated query, checks 384-dimensional finite vectors, verifies re-indexing and process-restart persistence, and does not modify the ignored production index.
 
-## Current status and limitations
+## Final release verification (December 18, 2026)
 
-- Implemented: JSON knowledge base, curated Markdown career guides, deterministic Python tools, persistent ChromaDB retrieval, SQLite profile/chat/roadmap/progress memory, checkpointed workflow state and recovery, terminal menu, local Streamlit interface, Gemini Supervisor and bounded specialist team, SDK/MCP integration, docs, automated tests.
-- Verified locally: Python 3.13.13 / Windows x64 with ChromaDB 1.5.9, ONNX Runtime 1.32.0 and tokenizers 0.23.3. The production index contains 3 documents and 34 chunks, with 384 dimensional finite MiniLM vectors. Repeated indexing kept the count at 34; fresh-process retrieval and citation checks passed.
-- Verified Stage 3: 61 tests passed and 1 opt-in live-agent test was skipped; dependency and targeted compilation checks passed. A temporary copy of the existing v1 SQLite database migrated to v2 with its profile, conversation, message, roadmap, step, and progress counts preserved. All three deterministic workflows, Gemini explanation with MCP and the four existing tools, and live career RAG citation-to-metadata checks passed. The unrelated question returned no citation. Detailed results are in [docs/state_management.md](docs/state_management.md).
-- Verified Stage 4: 87 tests passed and 1 opt-in live-agent test was skipped. All eight Streamlit pages passed AppTest; the local app shell and health endpoint returned HTTP 200. A live UI-service Gemini/RAG chat invoked retrieval, returned four chunks, cited URLs matching retrieved metadata, and restored its completed turn. No visual browser session was used; desktop/mobile layout remains for manual verification. See [docs/streamlit_implementation.md](docs/streamlit_implementation.md).
-- Verified Stage 5: 94 tests passed and 1 live-agent placeholder was skipped; `pip check`, targeted compilation, and diff checks passed. Streamlit `/_stcore/health` returned HTTP 200. Temporary-profile Gemini tests exercised Skill Analyst, Learning Planner, Knowledge Advisor/RAG, combined specialist coordination, and the deterministic progress route. Details: [docs/multi_agent_implementation.md](docs/multi_agent_implementation.md).
-- Verified live: Gemini invoked `search_career_knowledge` for three supported career questions and one unrelated question. All supported answers cited URLs returned by the current retrieval; the unrelated query returned no chunks and the response included no citations. The original skill workflow also completed in 7 model turns using MCP and all four original custom tools.
-- Verified locally: tool schemas construct with Agents SDK 0.26.2; all four custom tools were invoked; Filesystem MCP read-only access and career retrieval worked (see phase 2 report).
-- Verified live: all three requested career scenarios completed twice, each in 7 model turns, with MCP and all four custom tools. Each final response passed checks for analysis, percentage, roadmap, and resources. Gemini requested the career file twice per run; both reads were executed and their tool call IDs matched the corresponding responses. See the Phase 2 report for details.
-- Planned, not implemented: public deployment, broader resource retrieval, and expanded evaluation. The Streamlit app is local-only and has no public authentication.
-- Skill catalogs and resource selections are small educational examples and may not reflect every employer's needs.
+- Python: **118 passed, 1 skipped**; the skip is the opt-in live Gemini/Filesystem MCP pytest placeholder. Separate live Gemini tests were run with the configured rotated key.
+- Production RAG: **3 curated documents / 34 chunks** indexed with real MiniLM vectors. Re-indexing was idempotent; vectors were finite 384D and persisted across process restart. Semantic retrieval passed for AI Engineer, Data Scientist, and Data Analyst. An unrelated question returned no results/citations.
+- Live Gemini: explicit citation prompts called `search_career_knowledge`; supported questions cited URLs in the current retrieved metadata, and unrelated violin guidance had no citations. The verified citation-card extractor returned the matching tool sources.
+- Original agent workflow: a live repeat exercised Filesystem MCP and all four custom tools, but Gemini returned `InternalServerError` after those tools; the workflow is retryable and the deterministic roadmap remains saved. An earlier successful 7-turn workflow remains part of the verified project history.
+- Browser: development (`http://127.0.0.1:5173`) and production-build (`http://127.0.0.1:8001`) flows passed landing, signup, onboarding, roadmap/dashboard, all workspace pages, settings, logout and login restoration. Light/dark toggle and landing/signup layouts at 1440, 768 and 390 pixels passed.
+- Frontend: **4 tests passed**, lint, typecheck, optimized build and `npm audit --omit=dev` passed (zero findings). Python `pip check`, compilation of 45 source files and `git diff --check` passed.
+- Security: fresh `pip-audit -r requirements-prod.txt` found no known vulnerabilities. Production requirements omit ChromaDB and orjson; local Chroma files were preserved. Public deployment remains blocked because the Docker Linux engine is unavailable and no reviewed $0 host offers both compatible Docker compute and durable storage.
 
-## Future development
+For a production frontend build, from `frontend` run `npm ci; npm run build`; from the project root run `python -m uvicorn api.main:app --host 127.0.0.1 --port 8000`. Open `http://127.0.0.1:8000`. For Vite development, run the backend on port 8000 and `npm run dev -- --host 127.0.0.1` from `frontend`; open `http://127.0.0.1:5173`. Set `CAREERPILOT_DB_PATH` to an external temporary path for synthetic demonstrations. Keep `PATHFINDERS_DEPLOYMENT_SECURITY_APPROVED=0`; do not expose a public tunnel.
 
-Deployment, resource updates, and broader evaluation remain future work. Multi-agent coordination is documented in [docs/multi_agent_implementation.md](docs/multi_agent_implementation.md), workflow recovery in [docs/state_management.md](docs/state_management.md), SQLite memory in [docs/memory_implementation.md](docs/memory_implementation.md), retrieval setup in [docs/rag_implementation.md](docs/rag_implementation.md), and the web interface in [docs/streamlit_implementation.md](docs/streamlit_implementation.md).
+This is a course demonstration, not an employment prediction. It has no email verification or password recovery, and rate limits are per process. See [docs/architecture.md](docs/architecture.md), [docs/rag_implementation.md](docs/rag_implementation.md), [docs/security.md](docs/security.md), [docs/deployment.md](docs/deployment.md), and [docs/stage7_final_polish_and_deployment.md](docs/stage7_final_polish_and_deployment.md).

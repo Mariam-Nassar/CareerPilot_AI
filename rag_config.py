@@ -1,4 +1,4 @@
-"""Configuration for local CareerPilot retrieval."""
+"""Configuration for local Pathfinders retrieval."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 
 from config import BASE_DIR
 
-COLLECTION_NAME = "careerpilot_knowledge_v1"
-EMBEDDING_MODEL = "all-MiniLM-L6-v2 (Chroma default ONNX runtime)"
+COLLECTION_NAME = "careerpilot_knowledge_v2"
+EMBEDDING_MODEL = "all-MiniLM-L6-v2 (local ONNX Runtime; mean-pooled normalized)"
 
 
 def _positive_int(name: str, default: int, minimum: int = 1) -> int:
@@ -23,6 +23,12 @@ def _positive_int(name: str, default: int, minimum: int = 1) -> int:
 
 
 KNOWLEDGE_DIR = BASE_DIR / "data" / "knowledge"
+VECTOR_DB_PATH = Path(os.getenv("CAREERPILOT_VECTOR_DB_PATH",
+                               str(BASE_DIR / "data" / "pathfinders_vectors.sqlite3")))
+if not VECTOR_DB_PATH.is_absolute():
+    VECTOR_DB_PATH = BASE_DIR / VECTOR_DB_PATH
+# Legacy setting retained for compatibility. Existing Chroma files are left untouched;
+# the active RAG index is a separate SQLite database rebuilt from curated documents.
 CHROMA_PATH = Path(os.getenv("CAREERPILOT_CHROMA_PATH", str(BASE_DIR / "data" / "chroma")))
 if not CHROMA_PATH.is_absolute():
     CHROMA_PATH = BASE_DIR / CHROMA_PATH

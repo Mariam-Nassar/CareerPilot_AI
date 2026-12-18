@@ -1,4 +1,4 @@
-"""Build or refresh the local ChromaDB index from curated Markdown documents."""
+"""Build or refresh the local MiniLM SQLite vector index from curated Markdown documents."""
 
 from __future__ import annotations
 

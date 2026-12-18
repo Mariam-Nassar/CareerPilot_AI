@@ -95,7 +95,7 @@ class MemoryStore:
             except sqlite3.Error as exc:
                 raise StorageUnavailable("Local memory is temporarily unavailable. Close other database users and retry.") from exc
             if version > self.SCHEMA_VERSION:
-                raise StorageUnavailable("This memory database was created by a newer CareerPilot version.")
+                raise StorageUnavailable("This memory database was created by a newer Pathfinders version.")
             if version == self.SCHEMA_VERSION:
                 return
             db.execute("BEGIN IMMEDIATE")

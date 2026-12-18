@@ -1,0 +1,8 @@
+openai-agents==0.26.2
+python-dotenv==1.2.4
+tokenizers==0.23.3
+onnxruntime==1.32.0
+numpy==2.5.5
+fastapi==0.168.1
+uvicorn==0.58.0
+argon2-cffi==25.1.0

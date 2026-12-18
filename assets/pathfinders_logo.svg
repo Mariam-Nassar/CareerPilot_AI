@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 120" role="img" aria-labelledby="title">
+  <title id="title">Pathfinders — Find your path. Build your future.</title>
+  <g transform="translate(8 8)">
+    <circle cx="52" cy="52" r="46" fill="#ECFDF5" stroke="#047857" stroke-width="5"/>
+    <circle cx="52" cy="52" r="5" fill="#142D24"/>
+    <path d="M52 15 65 52 52 45 39 52Z" fill="#047857"/>
+    <path d="M52 89 39 52 52 59 65 52Z" fill="#D97706"/>
+    <path d="M52 7v8M52 89v8M7 52h8M89 52h8" stroke="#142D24" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <text x="124" y="56" fill="#142D24" font-family="Arial, sans-serif" font-size="38" font-weight="700">Pathfinders</text>
+  <text x="126" y="84" fill="#527365" font-family="Arial, sans-serif" font-size="16">Find your path. Build your future.</text>
+</svg>

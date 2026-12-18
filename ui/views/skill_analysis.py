@@ -6,7 +6,7 @@ import streamlit as st
 
 from config import api_key_status
 from memory_store import MemoryStore
-from ui.components import metric_row, page_heading
+from ui.components import metric_row, page_heading, skill_chips
 from ui.services import explain_workflow, profile_analysis, roadmap_matches_profile, safe_error
 from workflow import WorkflowService
 
@@ -23,8 +23,17 @@ def render(store: MemoryStore, profile: dict) -> None:
     st.caption(f"**Additional skills:** {', '.join(analysis['additional_skills']) or 'None outside the curated list'}")
     st.info(values["career"]["description"])
     left, right = st.columns(2)
-    left.markdown("**Matched skills**\n\n" + ("\n".join(f"- {skill}" for skill in analysis["matched_skills"]) or "- None yet"))
-    right.markdown("**Skills to learn**\n\n" + ("\n".join(f"- {skill}" for skill in analysis["missing_skills"]) or "- No missing curated skills"))
+    with left, st.container(border=True):
+        st.markdown("**Matched skills**")
+        skill_chips(analysis["matched_skills"], kind="matched")
+    with right, st.container(border=True):
+        st.markdown("**Skills to learn**")
+        skill_chips(analysis["missing_skills"], kind="missing")
+    with st.expander("Additional skills and curated requirements"):
+        st.markdown("**Additional skills in your profile**")
+        skill_chips(analysis["additional_skills"], kind="additional")
+        st.markdown("**Required skills in this starter list**")
+        st.write(", ".join(values["career"]["required_skills"]))
     st.caption("This coverage compares your skills with a small curated list. It does not estimate competence or employability.")
 
     latest = st.session_state.get("latest_workflow_id")

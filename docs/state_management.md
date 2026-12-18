@@ -1,4 +1,4 @@
-﻿# Workflow State Management and Recovery
+# Workflow State Management and Recovery
 
 ## Objectives
 
@@ -124,4 +124,4 @@ Automated tests cover the v1 migration, constraints, valid/invalid transitions, 
 
 The state machine runs synchronously in one local CLI or Streamlit process; it is not a background job queue or distributed lock. The SQLite profile selector is not authentication. A SIGKILL/power loss can leave a stage in progress, which is intentionally resumed from its last checkpoint; the in-flight deterministic calculation may run again. Agent explanation resume invokes a fresh model run. The Streamlit interface reuses `WorkflowService.start_analysis`, `status`, `resume`, `cancel`, `validated_results`, and `run_agent_explanation`. It currently runs operations synchronously in the single local app process; a managed background task would be needed if deployment request timeouts require it.
 
-The workflow is easy to explain: SQLite persists explicit state and validated Python results; deterministic tools own career math; Gemini is an optional explanation step; MCP remains read-only; Chroma remains a separate semantic retrieval store. This is substantial state management because state gates execution, validates inputs/results, enables restart, and prevents duplicate roadmap side effects—not only a progress indicator.
+The workflow is easy to explain: SQLite persists explicit state and validated Python results; deterministic tools own career math; Gemini is an optional explanation step; MCP remains read-only; the SQLite vector table stores real MiniLM semantic retrieval data separately from profile memory. This is substantial state management because state gates execution, validates inputs/results, enables restart, and prevents duplicate roadmap side effects�not only a progress indicator.

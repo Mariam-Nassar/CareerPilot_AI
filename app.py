@@ -1,6 +1,8 @@
-"""CareerPilot AI Streamlit entry point. Run with `streamlit run app.py`."""
+"""Pathfinders Streamlit entry point. Run with `streamlit run app.py`."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import streamlit as st
 
@@ -21,10 +23,11 @@ PAGES = {
     "Workflow Monitor": workflow_monitor.render,
     "Profile Settings": settings.render,
 }
+ASSETS = Path(__file__).resolve().parent / "assets"
 
 
 def run() -> None:
-    st.set_page_config(page_title="CareerPilot AI", page_icon="🧭", layout="wide")
+    st.set_page_config(page_title="Pathfinders", page_icon=str(ASSETS / "favicon.svg"), layout="wide")
     initialize_session()
     apply_styles()
     try:
@@ -32,7 +35,7 @@ def run() -> None:
         profiles = store.list_profiles()
     except (StorageUnavailable, OSError) as exc:
         message, help_text = safe_error(exc)
-        st.title("CareerPilot AI")
+        st.title("Pathfinders")
         st.error(message)
         if help_text:
             st.caption(help_text)
@@ -43,13 +46,14 @@ def run() -> None:
     if profile_id and profile is None:
         switch_profile(None)
         profile_id = None
+    with st.sidebar:
+        st.image(str(ASSETS / "pathfinders_logo.svg"), width=210)
     if not profile_id:
-        onboarding.render(store)
+        onboarding.render(store, show_profile_selection=bool(profiles))
         return
 
     with st.sidebar:
-        st.title("CareerPilot AI")
-        st.caption("A practical career learning workspace")
+        st.caption("Find your path. Build your future.")
         profile_labels = {item["profile_id"]: f"{item['target_career']} | {item['experience_level'].title()} | {item['profile_id'][:8]}" for item in profiles}
         selected_profile = st.selectbox(
             "Active local profile", list(profile_labels),
@@ -61,9 +65,14 @@ def run() -> None:
             st.rerun()
         st.caption(f"Current goal: {profile['target_career']}")
         st.caption("Local profile selector only; not account authentication.")
-        page = st.radio("Navigate", list(PAGES), key="selected_page", label_visibility="collapsed")
+        groups = {"Dashboard": "Workspace", "Skill Analysis": "Workspace", "My Roadmap": "Workspace",
+                  "Learning Resources": "Workspace", "AI Career Advisor": "AI Assistant",
+                  "My Progress": "Tracking", "Workflow Monitor": "Tracking", "Profile Settings": "Account"}
+        page = st.radio("Navigate", list(PAGES), key="selected_page",
+                        format_func=lambda value: f"{groups[value]}  ·  {value}",
+                        label_visibility="collapsed")
         st.divider()
-        st.caption("Offline skill analysis and saved progress remain available without Gemini.")
+        st.caption("AI-Powered Career Development Platform")
 
     try:
         PAGES[page](store, profile)

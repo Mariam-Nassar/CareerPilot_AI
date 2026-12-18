@@ -569,12 +569,12 @@ class WorkflowService:
                 continue
             if isinstance(value, str) and len(value) <= 80:
                 safe_details[key] = value
-        agent_names = {"CareerPilot Supervisor", "Skill Analyst", "Learning Planner", "Knowledge Advisor"}
+        agent_names = {"CareerPilot Supervisor", "Pathfinders Advisor", "Skill Analyst", "Learning Planner", "Knowledge Advisor"}
         known_tools = {"delegate_skill_analyst", "delegate_learning_planner", "delegate_knowledge_advisor",
                        "analyze_skills_tool", "calculate_match_tool", "generate_roadmap_tool",
                        "recommend_resources_tool", "search_career_knowledge", "read_text_file"}
         if safe_details.get("agent_name") not in agent_names and "agent_name" in safe_details:
-            safe_details["agent_name"] = "CareerPilot Supervisor"
+            safe_details["agent_name"] = "Pathfinders Advisor"
         if safe_details.get("specialist") not in {"skill_analyst", "learning_planner", "knowledge_advisor"}:
             safe_details.pop("specialist", None)
         if safe_details.get("tool_name") not in known_tools:

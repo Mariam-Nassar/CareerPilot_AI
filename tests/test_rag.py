@@ -1,4 +1,6 @@
-"""Offline RAG tests; real Chroma tests are explicitly marked as integration."""
+"""Offline RAG tests; real MiniLM integration tests are explicitly marked as integration."""
+
+from pathlib import Path
 
 import pytest
 
@@ -63,62 +65,64 @@ def test_empty_and_invalid_queries_are_explicit():
         search_knowledge("Python", "AI Engineer", 0, collection=object())
 
 
-class FakeCollection:
-    def count(self):
-        return 1
+def test_sqlite_retrieval_preserves_sources_and_career_filter(tmp_path):
+    from rag_documents import KnowledgeChunk
+    from rag_store import index_chunks
 
-    def query(self, **kwargs):
-        assert kwargs["where"] == {"career": "Data Analyst"}
-        return {"ids": [["chunk-1"]], "documents": [["Cleaning addresses missing and inconsistent values."]],
-                "metadatas": [[{"title": "Data Analyst Guide", "career": "Data Analyst", "topic": "Data Cleaning",
-                                "source_name": "Kaggle Learn", "source_url": "https://www.kaggle.com/learn/data-cleaning"}]],
-                "distances": [[0.12]]}
-
-
-class EmptyCollection:
-    def count(self):
-        return 0
-
-
-def test_retrieval_preserves_sources_and_career_filter():
+    path = tmp_path / "vectors.sqlite3"
+    analyst = KnowledgeChunk("chunk-1", "Cleaning addresses missing and inconsistent values.",
+        {"title": "Data Analyst Guide", "career": "Data Analyst", "topic": "Data Cleaning",
+         "source_name": "Kaggle Learn", "source_url": "https://www.kaggle.com/learn/data-cleaning"})
+    engineer = KnowledgeChunk("chunk-2", "Git records project changes.",
+        {"title": "AI Engineer Guide", "career": "AI Engineer", "topic": "Git",
+         "source_name": "Pro Git", "source_url": "https://git-scm.com/book/en/v2"})
+    store = index_chunks([analyst, engineer], path, embeddings=[[1, 0, 0], [0, 1, 0]])
     result = search_knowledge("difference between cleaning and visualization", "Data Analyst", 3,
-                              collection=FakeCollection())
+                              collection=store, _query_embedding=[1, 0, 0])
     assert result["results"][0]["source_name"] == "Kaggle Learn"
     assert result["results"][0]["source_url"].startswith("https://")
     assert result["results"][0]["topic"] == "Data Cleaning"
+    assert all(hit["career"] == "Data Analyst" for hit in result["results"])
 
 
-def test_retrieval_rejects_distant_matches(monkeypatch):
+def test_retrieval_rejects_distant_matches(tmp_path, monkeypatch):
     import rag_retrieval
+    from rag_documents import KnowledgeChunk
+    from rag_store import index_chunks
 
     monkeypatch.setattr(rag_retrieval, "MAX_COSINE_DISTANCE", 0.1)
-    result = search_knowledge("unrelated topic", "Data Analyst", collection=FakeCollection())
+    metadata = {"title": "Guide", "career": "Data Analyst", "topic": "Other",
+                "source_name": "Example", "source_url": "https://example.org/"}
+    store = index_chunks([KnowledgeChunk("far", "A distant vector", metadata)],
+                         tmp_path / "vectors.sqlite3", embeddings=[[-1, 0, 0]])
+    result = search_knowledge("unrelated topic", "Data Analyst", collection=store,
+                              _query_embedding=[1, 0, 0])
     assert result["results"] == []
     assert "No relevant" in result["message"]
 
 
-def test_empty_collection_has_setup_message():
-    result = search_knowledge("Python", "AI Engineer", collection=EmptyCollection())
+def test_empty_vector_index_has_setup_message(tmp_path):
+    from rag_store import open_vector_store
+
+    result = search_knowledge("Python", "AI Engineer", collection=open_vector_store(tmp_path / "empty.sqlite3"))
     assert result["results"] == []
     assert "empty" in result["message"].lower()
 
 
-def test_real_chroma_persistence_and_vector_search(tmp_path):
-    chromadb = pytest.importorskip("chromadb", reason="Install chromadb to run local vector integration")
+def test_sqlite_vector_index_persistence_and_query(tmp_path):
     from rag_documents import KnowledgeChunk
-    from rag_store import index_chunks
+    from rag_store import index_chunks, open_vector_store
 
-    path = tmp_path / "chroma"
+    path = tmp_path / "vectors.sqlite3"
     metadata = {"document_id": "integration", "title": "Integration Guide", "career": "AI Engineer",
                 "topic": "Git", "experience_level": "all", "source_name": "Pro Git",
                 "source_url": "https://git-scm.com/book/en/v2", "chunk_index": 0}
     chunks = [KnowledgeChunk("integration-git", "Git records changes and supports branches.", metadata),
               KnowledgeChunk("integration-other", "Excel tables summarize values.",
                              {**metadata, "title": "Other Guide", "topic": "Excel"})]
-    collection = index_chunks(chunks, path, embeddings=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-    assert collection.count() == 2
-    # Reopen through Chroma's persistent client and check actual local vector retrieval.
-    reopened = chromadb.PersistentClient(path=str(path)).get_collection("careerpilot_knowledge_v1")
+    store = index_chunks(chunks, path, embeddings=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    assert store.count() == 2
+    reopened = open_vector_store(path)
     result = search_knowledge("version control and branches", "AI Engineer", collection=reopened,
                               _query_embedding=[1.0, 0.0, 0.0])
     assert result["results"][0]["source_name"] == "Pro Git"
@@ -127,23 +131,22 @@ def test_real_chroma_persistence_and_vector_search(tmp_path):
 
 def test_real_minilm_index_retrieval_restart_and_idempotency(tmp_path):
     """Exercise the production ONNX MiniLM function, not fixed test vectors."""
-    chromadb = pytest.importorskip("chromadb", reason="Install chromadb for the real MiniLM integration")
     import json
     import subprocess
     import sys
 
     import numpy as np
-    from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+    from rag_embeddings import MODEL_CACHE
     from rag_retrieval import search_knowledge
-    from rag_store import index_knowledge
+    from rag_store import index_knowledge, open_vector_store
 
-    model_dir = ONNXMiniLM_L6_V2.DOWNLOAD_PATH / ONNXMiniLM_L6_V2.EXTRACTED_FOLDER_NAME
+    model_dir = MODEL_CACHE / "onnx"
     if not (model_dir / "model.onnx").is_file() or not (model_dir / "tokenizer.json").is_file():
-        pytest.skip("Run `python index_knowledge.py` once to download the real MiniLM model")
+        pytest.skip("MiniLM model cache is not populated; run `python index_knowledge.py` once online")
 
-    db_path = tmp_path / "minilm_chroma"
+    db_path = tmp_path / "minilm_vectors.sqlite3"
     first_summary = index_knowledge(path=db_path)
-    collection = chromadb.PersistentClient(path=str(db_path)).get_collection("careerpilot_knowledge_v1")
+    collection = open_vector_store(db_path)
     assert first_summary["documents"] == 3
     assert first_summary["chunks"] > 0
     assert collection.count() == first_summary["chunks"]
@@ -177,14 +180,17 @@ def test_real_minilm_index_retrieval_restart_and_idempotency(tmp_path):
     assert collection.count() == first_summary["chunks"]
 
     restart_script = (
-        "import chromadb, json, numpy as np, sys; "
-        "c=chromadb.PersistentClient(path=sys.argv[1]).get_collection('careerpilot_knowledge_v1'); "
-        "d=c.get(include=['embeddings','metadatas']); v=np.asarray(d['embeddings'],dtype=np.float32); "
+        "import json, numpy as np, sys; "
+        "from rag_store import open_vector_store; "
+        "c=open_vector_store(sys.argv[1]); d=c.get(include=['embeddings','metadatas']); "
+        "v=np.asarray(d['embeddings'],dtype=np.float32); "
         "print(json.dumps({'count':c.count(),'dimensions':v.shape[1],"
         "'finite':bool(np.isfinite(v).all()),'careers':sorted({m['career'] for m in d['metadatas']})}))"
     )
+    import os
+    child_env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
     restarted = subprocess.run([sys.executable, "-c", restart_script, str(db_path)],
-                               check=True, capture_output=True, text=True)
+                               check=True, capture_output=True, text=True, env=child_env)
     persisted = json.loads(restarted.stdout.strip().splitlines()[-1])
     assert persisted == {"count": first_summary["chunks"], "dimensions": 384, "finite": True,
                          "careers": ["AI Engineer", "Data Analyst", "Data Scientist"]}

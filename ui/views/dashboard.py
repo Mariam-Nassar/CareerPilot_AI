@@ -5,13 +5,14 @@ from __future__ import annotations
 import streamlit as st
 
 from memory_store import MemoryStore
-from ui.components import coverage_chart, metric_row, page_heading, roadmap_chart
+from ui.components import coverage_chart, metric_row, page_heading, recommendation_card, roadmap_chart
 from ui.services import dashboard_data
+from ui.session import navigate_to
 
 
 def render(store: MemoryStore, profile: dict) -> None:
     data = dashboard_data(store, profile)
-    page_heading("Your learning dashboard", f"A focused view of your {profile['target_career']} learning plan.")
+    page_heading(f"Welcome back — {profile['target_career']}", "Your career direction, learning plan, and next step in one place.")
     progress = data["progress"]
     coverage = data["coverage"]
     metric_row([
@@ -40,7 +41,9 @@ def render(store: MemoryStore, profile: dict) -> None:
     with left, st.container(border=True):
         st.subheader("Recommended next step")
         if data["roadmap_current"]:
-            st.markdown(data["recommendation"])
+            recommendation_card(data["recommendation"])
+            st.button("Continue learning", type="primary", on_click=navigate_to, args=("My Roadmap",),
+                      disabled=not data["roadmap"] or not data["roadmap"]["steps"])
         elif data["roadmap"]:
             st.write("Refresh your skill analysis to get a next-step suggestion for the current profile.")
         else:
@@ -54,3 +57,9 @@ def render(store: MemoryStore, profile: dict) -> None:
             st.caption(f"Updated {workflow['updated_at']}")
         else:
             st.caption("Your workflow activity will appear here.")
+    st.markdown("**Quick actions**")
+    actions = st.columns(3)
+    for column, label, destination in zip(actions,
+            ["Review skill gaps", "Browse resources", "Ask the AI advisor"],
+            ["Skill Analysis", "Learning Resources", "AI Career Advisor"]):
+        column.button(label, on_click=navigate_to, args=(destination,), use_container_width=True)

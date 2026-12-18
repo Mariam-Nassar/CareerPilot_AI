@@ -1,1 +1,1 @@
-"""Individual CareerPilot pages."""
+"""Individual Pathfinders pages."""

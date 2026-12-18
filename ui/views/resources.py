@@ -10,7 +10,7 @@ from ui.services import all_resources
 
 
 def render(store: MemoryStore, profile: dict) -> None:
-    page_heading("Learning resources", "Explore learning links from the CareerPilot resource catalog.")
+    page_heading("Learning resources", "Curated links matched to your selected career and learning plan.")
     resources = all_resources(store, profile["profile_id"], profile["target_career"])
     if not resources:
         st.info("No resources are currently available in the catalog.")
@@ -30,14 +30,14 @@ def render(store: MemoryStore, profile: dict) -> None:
     if not filtered:
         st.info("No catalog resources match those filters.")
         return
-    for item in filtered:
-        with st.container(border=True):
-            left, right = st.columns([4, 1])
-            with left:
+    for offset in range(0, len(filtered), 2):
+        columns = st.columns(2)
+        for column, item in zip(columns, filtered[offset:offset + 2]):
+            with column, st.container(border=True):
+                st.caption(f"{item['skill']} · {item['roadmap_status'].replace('_', ' ').title()}")
                 st.subheader(item["title"])
-                st.write(f"**Skill:** {item['skill']} · **Provider:** {item.get('provider', 'Not specified')}")
-                st.caption(f"{item.get('type', 'Resource')} · {item['roadmap_status'].replace('_', ' ').title()} · {item.get('difficulty', 'Level not specified').title()}")
+                st.write(f"**{item.get('provider', 'Not specified')}** · {item.get('type', 'Resource')}")
+                st.caption(item.get('difficulty', 'Level not specified').title())
                 if item.get("description"):
                     st.write(item["description"])
-            with right:
                 st.link_button("Open resource", item["url"], width="stretch")

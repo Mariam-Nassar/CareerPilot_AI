@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import plotly.graph_objects as go
 import streamlit as st
 
 from memory_store import MemoryStore
@@ -24,14 +23,7 @@ def render(store: MemoryStore, profile: dict) -> None:
                 ("Completed steps", len(completed), None), ("In progress", len(underway), None),
                 ("Still to start", len(remaining), None)])
     if roadmap and steps:
-        figure = go.Figure(go.Bar(
-            x=[len(completed), len(underway), len(remaining)], y=["Steps"], orientation="h",
-            marker={"color": ["#16A34A", "#4F46E5", "#CBD5E1"]},
-            text=[len(completed), len(underway), len(remaining)], textposition="inside",
-            hovertemplate="%{x} steps<extra></extra>"))
-        figure.update_layout(barmode="stack", showlegend=False, xaxis={"visible": False}, yaxis={"visible": False},
-                             height=120, margin={"l": 8, "r": 8, "t": 12, "b": 12})
-        st.plotly_chart(figure, width="stretch", config={"displayModeBar": False})
+        st.progress(progress["percent"] / 100, text=f"{len(completed)} of {len(steps)} active steps completed")
     elif not roadmap:
         st.info("Generate a roadmap to begin tracking active learning steps.")
     st.subheader("Current profile skills")

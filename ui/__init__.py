@@ -1,1 +1,1 @@
-"""Streamlit presentation layer for CareerPilot AI."""
+"""Streamlit presentation layer for Pathfinders."""

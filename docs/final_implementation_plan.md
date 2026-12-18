@@ -1,9 +1,21 @@
-﻿# CareerPilot AI Final Implementation Plan
+## Final-release update (2026-12-18)
+
+This document records the staged implementation plan. The final architecture supersedes its earlier ChromaDB vector-store proposal: real local MiniLM ONNX embeddings and source metadata are now stored in SQLite with career-filtered cosine retrieval. ChromaDB and its production orjson dependency path were removed; the previous local Chroma artifacts were left untouched. The fresh production dependency audit is clean. Current verified results, transient live Gemini error detail, Docker limitations, and the $0 local-demo decision are in [Stage 7 final release review](stage7_final_polish_and_deployment.md), [RAG implementation](rag_implementation.md), and [deployment guide](deployment.md).
+
+﻿# Pathfinders Final Implementation Plan
+
+> Historical plan: staged architecture/security proposals below reflect their original dates. For current implementation, verification and deployment status, follow the final-release update above and the linked release, RAG and deployment documents.
 
 **Status:** RAG Stage 1, SQLite memory/progress Stage 2, workflow state/recovery Stage 3, local Streamlit UI Stage 4, and multi-agent coordination Stage 5 implemented. Public deployment remains unimplemented.
 **Audit date:** 2026-12-17
 **Branch:** `feature/final-implementation`  
 **Working tree before Stage 5:** contained the user's existing `main.py` blank-line edit; it was preserved.
+
+### Stage 6 implementation update (2026-12-17)
+
+Rebranded user-facing copy to Pathfinders and added reusable compass SVG assets, refreshed Streamlit styling, grouped sidebar categories, redesigned onboarding and page content, compact roadmap/resource cards, structured next-step rendering, and visible zero-progress bars. Added current-run RAG citation capture and preservation with regression tests. Internal environment variables, data paths, collection names, Python compatibility identifiers, and SQLite schemas remain unchanged. See [ui_redesign.md](ui_redesign.md). No real user data was changed. Visual browser verification was unavailable in this environment; AppTest is behavior coverage only, with a manual responsive checklist documented.
+
+Final Stage 6 checks: **100 passed, 1 skipped**, `pip check`, targeted compilation, and `git diff --check` passed. Streamlit home and health endpoints returned HTTP 200 using a temporary SQLite database. No browser automation or visual viewport review was performed.
 
 ### Stage 5 implementation update (2026-12-17)
 
@@ -38,7 +50,7 @@ Added curated Markdown guides, a configurable document loader/chunker, persisten
 
 ## Executive summary
 
-CareerPilot provides a terminal prototype and eight-page local Streamlit app for three curated career paths, four deterministic Python tools, an OpenAI Agents SDK Supervisor and three bounded Gemini specialists, read-only Filesystem MCP, semantic RAG, SQLite memory/progress, and a typed persistent workflow state machine. Deterministic analysis and saved-memory responses remain available offline. Public deployment is not part of Stage 5.
+Pathfinders provides a terminal prototype and eight-page local Streamlit app for three curated career paths, four deterministic Python tools, an OpenAI Agents SDK Supervisor and three bounded Gemini specialists, read-only Filesystem MCP, semantic RAG, SQLite memory/progress, and a typed persistent workflow state machine. Deterministic analysis and saved-memory responses remain available offline. Public deployment is not part of Stage 5.
 
 The implemented UI routes model-backed chat through one Gemini Supervisor that may call at most two distinct specialists; simple memory answers continue locally without model calls. The terminal retains the original single-agent path. Any deployment preparation remains separate: use a single service with durable SQLite and Chroma volumes and inject credentials through platform secrets.
 
@@ -126,7 +138,7 @@ For an individual/single-user course demo, default to a local anonymous profile 
 ## Implemented file structure
 
 ```text
-CareerPilot_AI/
+Pathfinders_AI/
   app.py                         # Streamlit entry point and eight-page router
   main.py                        # Preserved terminal flow and SDK debug hooks
   agent.py                       # Legacy single agent plus typed Gemini agent team
@@ -314,3 +326,10 @@ The final implementation is ready for course demo when:
 ## Approval checkpoint
 
 This document records implementation status and the remaining scope. RAG, persistent memory/progress, workflow state/recovery, local Streamlit UI, and bounded multi-agent coordination are implemented. Public deployment remains unimplemented and requires a target-host compatibility check, durable storage, secret injection, and the Chroma security review recorded in `docs/rag_implementation.md`.
+
+
+## Stage 7 status update (2026-12-17)
+
+Stage 7 polish and deployment preparation are implemented locally. The React frontend has system-aware persistent light/dark mode using the final Emerald & Forest palette; Streamlit styles/charts now use the same light palette. Hook warnings were resolved, frontend route/API integration and public-mode session/profile isolation are covered by tests, and the Docker/Render deployment files and `docs/deployment.md` are prepared. Responsive screenshots cover landing and dashboard at 1440, 1280, and 390 px in both themes.
+
+The prepared deployment has not been built or deployed: Docker Desktop's Linux engine was unavailable, and `pip-audit` reports unresolved advisories in ChromaDB 1.5.9 and orjson 3.13.0. Frontend `npm audit --omit=dev` reports zero vulnerabilities. Do not deploy publicly until the Python dependency findings are fixed or an independent review documents an acceptable mitigation, a Docker build/runtime smoke test passes, and HTTPS acceptance checks complete. Full details and exact deployment steps are in [docs/deployment.md](deployment.md) and [Stage 7 test/security notes](stage7_final_polish_and_deployment.md).

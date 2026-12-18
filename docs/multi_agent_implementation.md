@@ -1,4 +1,4 @@
-# CareerPilot AI multi-agent implementation
+# Pathfinders multi-agent implementation
 
 ## Architecture
 
@@ -7,7 +7,7 @@ flowchart TD
   Chat[Streamlit AI Career Advisor] --> Route{Saved-memory answer?}
   Route -->|Yes, deterministic| SQLite[(Profile-scoped SQLite)]
   Route -->|No| WF[WorkflowService chat run]
-  WF --> Supervisor[CareerPilot Supervisor]
+  WF --> Supervisor[Pathfinders Supervisor]
   Supervisor -->|0 to 2 distinct delegates| Skill[Skill Analyst]
   Supervisor -->|0 to 2 distinct delegates| Planner[Learning Planner]
   Supervisor -->|0 to 2 distinct delegates| Knowledge[Knowledge Advisor]
@@ -15,7 +15,7 @@ flowchart TD
   Skill --> MCP[Read-only Filesystem MCP]
   Planner --> PlanTools[Generate roadmap and recommend resources]
   Knowledge --> RAG[Career knowledge retrieval]
-  RAG --> Chroma[(ChromaDB / MiniLM)]
+  RAG --> VectorDB[(SQLite MiniLM vectors)]
   WF --> Trace[Allow-listed execution events]
   Trace --> SQLite
   WF -->|Completed response only| SQLite
@@ -25,7 +25,7 @@ The local environment used for implementation has Python 3.13.13 and OpenAI Agen
 
 ## Coordination mechanism and limits
 
-The Supervisor receives three strict Agents SDK `function_tool` delegates. Each delegate calls its specialist with the SDK's `Runner.run`, passing the same typed `CareerPilotAgentContext`; the specialist returns findings to the Supervisor, which writes one user-facing answer. This generated-task pattern keeps the Supervisor in control and does not transfer its chat history to a specialist. We use explicit function tools with `Runner.run` instead of SDK handoffs so the application can atomically reserve a request-scoped specialist slot and reject duplicate or third specialist calls before another model run. Specialist agents do not receive delegate tools, so recursion is impossible.
+The Supervisor receives three strict Agents SDK `function_tool` delegates. Each delegate calls its specialist with the SDK's `Runner.run`, passing the same typed `PathfindersAgentContext`; the specialist returns findings to the Supervisor, which writes one user-facing answer. This generated-task pattern keeps the Supervisor in control and does not transfer its chat history to a specialist. We use explicit function tools with `Runner.run` instead of SDK handoffs so the application can atomically reserve a request-scoped specialist slot and reject duplicate or third specialist calls before another model run. Specialist agents do not receive delegate tools, so recursion is impossible.
 
 Limits are enforced in code and SDK configuration:
 
@@ -73,7 +73,7 @@ Baseline before Stage 5 was **87 passed, 1 skipped**. The final suite reports **
 
 ### Live Gemini acceptance
 
-The authorized live checks use a temporary SQLite database/profile and the existing persistent Chroma index; they do not update real user profiles. Each result should be assessed from both the final response and the saved workflow event trace. Actual results from this implementation run:
+The authorized live checks use a temporary SQLite database/profile and the persistent SQLite MiniLM vector index; they do not update real user profiles. Each result should be assessed from both the final response and the saved workflow event trace. Actual results from this implementation run:
 
 | Case | Expected evidence | Actual |
 |---|---|---|
@@ -84,7 +84,7 @@ The authorized live checks use a temporary SQLite database/profile and the exist
 | Saved progress | Deterministic response without a model workflow | Passed: no new workflow was created |
 | Failure recovery | Controlled mocks, not deliberate quota exhaustion | Passed in automated tests: one timeout retried successfully; exhausted timeout remained resumable with the pending message intact |
 
-The successful live checks used the configured Gemini key without printing or persisting it. Output above is representative; citation URLs were programmatically compared with Chroma metadata for the live Knowledge Advisor query. One early live skill-analysis attempt exhausted the specialist turn limit after the model repeated the same read-only MCP file read. The typed context was adjusted to provide the already validated career requirements for basic skill comparisons, leaving MCP available for extra catalog detail. The post-adjustment skill-analysis test completed with both deterministic tools. The early failure remains useful evidence that the turn budget handles an uncooperative specialist with a clear failed workflow rather than marking it complete.
+The successful live checks used the configured Gemini key without printing or persisting it. Output above is representative; citation URLs were programmatically compared with retrieved source metadata for the live Knowledge Advisor query. One early live skill-analysis attempt exhausted the specialist turn limit after the model repeated the same read-only MCP file read. The typed context was adjusted to provide the already validated career requirements for basic skill comparisons, leaving MCP available for extra catalog detail. The post-adjustment skill-analysis test completed with both deterministic tools. The early failure remains useful evidence that the turn budget handles an uncooperative specialist with a clear failed workflow rather than marking it complete.
 
 ## Known limitations
 
@@ -93,7 +93,7 @@ The successful live checks used the configured Gemini key without printing or pe
 - The strict turn limit can still terminate a delegated task if the model repeats a tool call or fails to finish; the UI reports the saved failure state. MCP access is available to Skill Analyst for details beyond the validated profile context, and is not required for a basic comparison.
 - Specialists share one Gemini API client and model. A request needing two specialists can be slower and consume more quota than the old single-agent chat; deterministic questions avoid this cost.
 - The in-memory profile selector is not authentication. Public multi-user deployment still needs an identity and authorization design, persistent storage, and target-host validation.
-- Live integration verifies the current local Gemini model/endpoint and local Chroma/MCP services only; it is not evidence of deployed-host compatibility.
+- Live integration verifies the current local Gemini model/endpoint and local MiniLM/MCP services only; it is not evidence of deployed-host compatibility.
 
 ## Commands
 

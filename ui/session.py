@@ -31,6 +31,11 @@ def switch_profile(profile_id: str | None, state: MutableMapping | None = None) 
     session["_profile_reset_pending"] = True
 
 
+def navigate_to(page: str) -> None:
+    """Set a destination before Streamlit rebuilds the sidebar widgets."""
+    st.session_state["selected_page"] = page
+
+
 def active_profile_id() -> str | None:
     return st.session_state.get("active_profile_id")
 

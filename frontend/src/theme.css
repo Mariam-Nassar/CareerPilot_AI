@@ -1,0 +1,227 @@
+html, body, #root { background: var(--bg); color: var(--text); }
+body { transition: background-color .18s ease, color .18s ease; }
+.theme-toggle { flex: 0 0 auto; background: var(--surface); color: var(--primary); }
+.topbar-tools { display: flex; align-items: center; gap: 12px; }
+.landing-actions .theme-toggle { margin: 0 2px; }
+.onboarding-tools { display: flex; align-items: center; gap: 12px; }
+.error-heading { display: flex; align-items: center; justify-content: space-between; }
+
+[data-theme="dark"] .app-loading,
+[data-theme="dark"] .app-error,
+[data-theme="dark"] .landing-page,
+[data-theme="dark"] .onboarding-page,
+[data-theme="dark"] .login-page { background: var(--bg); color: var(--text); }
+[data-theme="dark"] .sidebar,
+[data-theme="dark"] .topbar,
+[data-theme="dark"] .card,
+[data-theme="dark"] .onboarding-card,
+[data-theme="dark"] .login-card,
+[data-theme="dark"] .career-card,
+[data-theme="dark"] .how-step,
+[data-theme="dark"] .chat-panel,
+[data-theme="dark"] .execution-disclosure,
+[data-theme="dark"] .confirm-dialog,
+[data-theme="dark"] .workflow-detail,
+[data-theme="dark"] .workflow-table-card,
+[data-theme="dark"] .resource-card,
+[data-theme="dark"] .welcome-chat,
+[data-theme="dark"] .message-content,
+[data-theme="dark"] .settings-form input,
+[data-theme="dark"] .settings-form select,
+[data-theme="dark"] .settings-form textarea,
+[data-theme="dark"] .confirm-dialog input,
+[data-theme="dark"] .tag-input input,
+[data-theme="dark"] .field-label input,
+[data-theme="dark"] .chat-composer,
+[data-theme="dark"] .chat-composer textarea,
+[data-theme="dark"] .resource-filters input,
+[data-theme="dark"] .resource-filters select,
+[data-theme="dark"] .workflow-table-card select,
+[data-theme="dark"] .profile-select select,
+[data-theme="dark"] .landing-actions select { background-color: var(--surface); color: var(--text); border-color: var(--border); }
+[data-theme="dark"] .profile-mini,
+[data-theme="dark"] .nav-active,
+[data-theme="dark"] .nav-item:hover,
+[data-theme="dark"] .button-outline,
+[data-theme="dark"] .button-danger-quiet,
+[data-theme="dark"] .message-user .message-content,
+[data-theme="dark"] .step-detail,
+[data-theme="dark"] .objective-box,
+[data-theme="dark"] .requirements-row,
+[data-theme="dark"] .coverage-number,
+[data-theme="dark"] .analysis-summary,
+[data-theme="dark"] .trust-strip,
+[data-theme="dark"] .feature-band,
+[data-theme="dark"] .landing-section,
+[data-theme="dark"] .how-section { background-color: var(--elevated); color: var(--text); border-color: var(--border); }
+[data-theme="dark"] .hero-art { background: radial-gradient(ellipse at center, #1D3B30 0, #142D24 55%, #081C16 100%); }
+[data-theme="dark"] .compass-art { background: rgba(29, 59, 48, .92); border-color: var(--border); }
+[data-theme="dark"] .hero-copy h1,
+[data-theme="dark"] .page-heading h1,
+[data-theme="dark"] .card h2,
+[data-theme="dark"] .card h3,
+[data-theme="dark"] .landing-page h1,
+[data-theme="dark"] .landing-page h2,
+[data-theme="dark"] .landing-page h3,
+[data-theme="dark"] .onboarding-card h1,
+[data-theme="dark"] .login-card h1,
+[data-theme="dark"] .breadcrumbs strong,
+[data-theme="dark"] .profile-mini strong,
+[data-theme="dark"] .chat-header strong,
+[data-theme="dark"] .message-content strong,
+[data-theme="dark"] .workflow-table strong,
+[data-theme="dark"] .resource-card h2 { color: var(--text); }
+[data-theme="dark"] .landing-page p,
+[data-theme="dark"] .onboarding-page p,
+[data-theme="dark"] .login-page p,
+[data-theme="dark"] .page-description,
+[data-theme="dark"] .muted-copy,
+[data-theme="dark"] .hero-description,
+[data-theme="dark"] .hero-note,
+[data-theme="dark"] .landing-nav nav a,
+[data-theme="dark"] .nav-item,
+[data-theme="dark"] .profile-mini small,
+[data-theme="dark"] .breadcrumbs,
+[data-theme="dark"] .profile-select-label,
+[data-theme="dark"] .markdown-body,
+[data-theme="dark"] .chat-header small,
+[data-theme="dark"] .message-content > small,
+[data-theme="dark"] .resource-meta,
+[data-theme="dark"] .chart-footnote,
+[data-theme="dark"] .sidebar-foot,
+[data-theme="dark"] .execution-details,
+[data-theme="dark"] .login-card small { color: var(--muted); }
+[data-theme="dark"] .nav-label,
+[data-theme="dark"] .roadmap-float small,
+[data-theme="dark"] .skill-float small { color: var(--muted); }
+[data-theme="dark"] .roadmap-float,
+[data-theme="dark"] .skill-float,
+[data-theme="dark"] .chat-composer,
+[data-theme="dark"] .citation-card,
+[data-theme="dark"] .notice,
+[data-theme="dark"] .toast,
+[data-theme="dark"] .dropdown-menu { background-color: var(--elevated); color: var(--text); border-color: var(--border); }
+[data-theme="dark"] .markdown-body a { color: #6EE7B7; }
+[data-theme="dark"] .workflow-table th,
+[data-theme="dark"] .workflow-table td { border-color: var(--border); color: var(--text); }
+[data-theme="dark"] .workflow-table tr:hover,
+[data-theme="dark"] .table-selected { background-color: var(--elevated); }
+[data-theme="dark"] .sidebar-foot,
+[data-theme="dark"] .chat-header,
+[data-theme="dark"] .chat-composer,
+[data-theme="dark"] .topbar { border-color: var(--border); }
+[data-theme="dark"] .progress-track,
+[data-theme="dark"] .roadmap-progress-track { background: var(--border); }
+[data-theme="dark"] .button-quiet,
+[data-theme="dark"] .icon-button { color: var(--muted); background: var(--surface); border-color: var(--border); }
+[data-theme="dark"] .button-primary { color: #081C16; background: var(--primary); }
+[data-theme="dark"] .button-primary:hover:not(:disabled) { background: var(--primary-dark); }
+[data-theme="dark"] .button-light { color: #142D24; }
+[data-theme="dark"] .avatar,
+[data-theme="dark"] .settings-avatar,
+[data-theme="dark"] .advisor-avatar,
+[data-theme="dark"] .assistant-avatar { background: var(--primary); color: #081C16; }
+[data-theme="dark"] .local-indicator,
+[data-theme="dark"] .online-dot { box-shadow: 0 0 0 3px var(--elevated); }
+[data-theme="dark"] .modal-backdrop,
+[data-theme="dark"] .drawer-backdrop { background: rgba(0, 0, 0, .62); }
+[data-theme="dark"] .toast { box-shadow: var(--shadow); }
+
+.login-page { min-height: 100vh; padding: 25px max(20px, calc((100vw - 1120px) / 2)); background: var(--bg); color: var(--text); }
+.login-page > header { display: flex; align-items: center; justify-content: space-between; }
+.login-card { width: min(100%, 460px); margin: clamp(60px, 12vh, 120px) auto; padding: 32px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
+.login-icon { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 20px; border-radius: 13px; background: var(--primary-soft); color: var(--primary); }
+.login-card h1 { margin: 8px 0; font-size: 28px; color: var(--text); }
+.login-card p { color: var(--muted); line-height: 1.6; }
+.login-card form { display: grid; gap: 12px; margin: 23px 0 18px; }
+.login-card label { font-size: 12px; font-weight: 650; }
+.login-card input { min-height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); }
+.login-card small { color: var(--muted); line-height: 1.5; }
+.account-auth-card form { grid-template-columns: 1fr; }
+.account-auth-card form > input { width: 100%; }
+.password-input-wrap { position: relative; display: flex; align-items: center; }
+.password-input-wrap input { width: 100%; padding-right: 46px; }
+.password-visibility { position: absolute; right: 8px; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 7px; color: var(--muted); background: transparent; cursor: pointer; }
+.password-visibility:hover { color: var(--primary); background: var(--primary-soft); }
+.auth-switch { margin: 0 !important; text-align: center; }
+.auth-switch button { border: 0; padding: 2px 4px; color: var(--primary); background: transparent; font: inherit; font-weight: 700; cursor: pointer; }
+.account-menu-wrap { position: relative; }
+.account-trigger { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 3px 8px 3px 4px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); background: var(--surface); cursor: pointer; }
+.account-trigger-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 650; }
+.account-avatar { width: 32px; height: 32px; font-size: 13px; }
+.account-dropdown { position: absolute; z-index: 20; top: calc(100% + 8px); right: 0; display: grid; gap: 6px; width: min(270px, calc(100vw - 28px)); padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+.account-dropdown > strong, .account-dropdown > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-dropdown > small { color: var(--muted); margin-bottom: 5px; }
+.account-dropdown > button { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 0 9px; border: 0; border-radius: 8px; color: var(--text); background: transparent; text-align: left; cursor: pointer; }
+.account-dropdown > button:hover { color: var(--primary); background: var(--primary-soft); }
+[data-theme="dark"] .account-trigger { color: var(--text); background: var(--surface); border-color: var(--border); }
+[data-theme="dark"] .account-dropdown { color: var(--text); background: var(--elevated); border-color: var(--border); }
+[data-theme="dark"] .account-dropdown > button { color: var(--text); }
+
+@media (max-width: 760px) {
+  .topbar-tools { gap: 6px; }
+  .account-trigger-name { display: none; }
+  .account-trigger { min-width: 40px; padding-right: 4px; }
+  .account-dropdown { right: -4px; }
+  .onboarding-tools { gap: 6px; }
+}
+
+
+/* Dark theme semantic surfaces and contrast for legacy page-specific components. */
+[data-theme="dark"] .app-shell p,
+[data-theme="dark"] .app-shell small,
+[data-theme="dark"] .app-shell label,
+[data-theme="dark"] .app-shell .metric-label,
+[data-theme="dark"] .app-shell .metric-card > small,
+[data-theme="dark"] .app-shell .progress-label,
+[data-theme="dark"] .app-shell .requirements-row,
+[data-theme="dark"] .app-shell .workflow-meta,
+[data-theme="dark"] .app-shell .step-details summary,
+[data-theme="dark"] .app-shell .step-progress-controls label,
+[data-theme="dark"] .app-shell .field-label,
+[data-theme="dark"] .app-shell .resource-filters label,
+[data-theme="dark"] .app-shell .settings-form label { color: var(--muted); }
+[data-theme="dark"] .app-shell h1,
+[data-theme="dark"] .app-shell h2,
+[data-theme="dark"] .app-shell h3,
+[data-theme="dark"] .app-shell strong,
+[data-theme="dark"] .app-shell .breadcrumbs strong { color: var(--text); }
+[data-theme="dark"] .app-shell input,
+[data-theme="dark"] .app-shell select,
+[data-theme="dark"] .app-shell textarea,
+[data-theme="dark"] .tag-input,
+[data-theme="dark"] .chat-composer { background: var(--elevated); color: var(--text); border-color: var(--border); }
+[data-theme="dark"] .app-shell input::placeholder,
+[data-theme="dark"] .app-shell textarea::placeholder { color: var(--muted); opacity: 1; }
+[data-theme="dark"] .app-shell .button-primary { color: var(--bg); }
+[data-theme="dark"] .app-shell .button-danger-quiet { color: #FDA4AF; }
+[data-theme="dark"] .app-shell .button-outline { color: var(--text); }
+[data-theme="dark"] .app-shell .badge-primary,
+[data-theme="dark"] .app-shell .badge-success,
+[data-theme="dark"] .app-shell .skill-success,
+[data-theme="dark"] .app-shell .notice-success,
+[data-theme="dark"] .app-shell .notice-info,
+[data-theme="dark"] .app-shell .empty-icon,
+[data-theme="dark"] .app-shell .metric-icon,
+[data-theme="dark"] .app-shell .provider-mark { background: var(--elevated); color: var(--primary); border-color: var(--border); }
+[data-theme="dark"] .app-shell .badge-warning,
+[data-theme="dark"] .app-shell .objective-box strong { color: #FBBF24; }
+[data-theme="dark"] .app-shell .notice-error,
+[data-theme="dark"] .app-shell .skill-warning { color: #FDA4AF; background: #3B2024; border-color: #6B343A; }
+[data-theme="dark"] .app-shell .progress-track,
+[data-theme="dark"] .app-shell .float-progress { background: var(--border); }
+[data-theme="dark"] .landing-page { background: var(--bg); }
+[data-theme="dark"] .recommend-card { background: var(--surface); background-image: none; }
+[data-theme="dark"] .recommend-card > p { color: var(--muted); }
+[data-theme="dark"] .goal-chip { color: var(--muted); background: var(--surface); border-color: var(--border); }
+[data-theme="dark"] .recommend-card .eyebrow { color: var(--primary); }
+[data-theme="dark"] .recommend-card .inline-link { color: var(--primary); }
+[data-theme="dark"] .landing-nav,
+[data-theme="dark"] .landing-footer { color: var(--text); }
+[data-theme="dark"] .landing-page .button-primary { color: var(--bg); }
+[data-theme="dark"] .onboard-choice,
+[data-theme="dark"] .review-item,
+[data-theme="dark"] .step-indicator { background: var(--surface); color: var(--text); border-color: var(--border); }
+[data-theme="dark"] .onboard-choice.selected { background: var(--elevated); border-color: var(--primary); }
+[data-theme="dark"] .toast { background: var(--surface); color: var(--text); border-color: var(--border); }
+[data-theme="dark"] :focus-visible { outline-color: var(--primary); }

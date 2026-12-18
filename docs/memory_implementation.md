@@ -2,7 +2,7 @@
 
 ## Scope
 
-CareerPilot stores anonymous local profiles, completed chat text, structured roadmaps, and learner-reported progress in SQLite. The database is the source of truth for these user records. ChromaDB remains a rebuildable RAG index and does not store profile information.
+Pathfinders stores anonymous local profiles, completed chat text, structured roadmaps, and learner-reported progress in SQLite. The database is the source of truth for these user records. A separate SQLite vector table stores rebuildable RAG embeddings; it does not store profile information.
 
 ## Schema and privacy
 

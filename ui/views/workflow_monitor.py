@@ -8,9 +8,34 @@ import streamlit as st
 
 from config import api_key_status
 from memory_store import MemoryStore
-from ui.components import page_heading, transition_chart
+from ui.components import page_heading
 from ui.services import resume_agent_chat, safe_error
 from workflow import WorkflowService
+
+
+def _group_timeline_events(transitions: list[dict]) -> list[dict]:
+    """Group adjacent tool start/completion records under their executing agent."""
+    grouped: list[dict] = []
+    for transition in transitions:
+        event = transition.get("event", "event")
+        details = transition.get("details", {})
+        if event in {"tool_started", "tool_completed"}:
+            agent = details.get("agent_name") or details.get("specialist") or "Agent"
+            if grouped and grouped[-1].get("kind") == "tools" and grouped[-1]["agent"] == agent:
+                tool = details.get("tool_name")
+                if tool and tool not in grouped[-1]["tools"]:
+                    grouped[-1]["tools"].append(tool)
+                grouped[-1]["created_at"] = transition.get("created_at", grouped[-1]["created_at"])
+                continue
+            grouped.append({"kind": "tools", "agent": agent,
+                            "tools": [details["tool_name"]] if details.get("tool_name") else [],
+                            "created_at": transition.get("created_at", ""),
+                            "state": transition.get("to_state") or transition.get("from_state") or "event"})
+            continue
+        grouped.append({"kind": "event", "event": event, "details": details,
+                        "created_at": transition.get("created_at", ""),
+                        "state": transition.get("to_state") or transition.get("from_state") or "event"})
+    return grouped
 
 
 def render(store: MemoryStore, profile: dict) -> None:
@@ -50,11 +75,27 @@ def render(store: MemoryStore, profile: dict) -> None:
         transitions = store.list_workflow_transitions(profile["profile_id"], selected_id)
         if transitions:
             st.markdown("**Actual recorded state sequence**")
-            st.plotly_chart(transition_chart(transitions), width="stretch", config={"displayModeBar": False})
-            st.markdown("**Transition event details**")
-            for transition in transitions:
-                state = transition.get("to_state") or transition.get("from_state") or "event"
-                st.write(f"{transition['created_at']} · {transition['event']} · {state}")
+            timeline = _group_timeline_events(transitions)
+            visible_transitions = timeline[-12:]
+            for index, item in enumerate(visible_transitions):
+                state = item["state"]
+                if item["kind"] == "tools":
+                    label = f"Tool executions · {item['agent']}"
+                    detail_text = ", ".join(item["tools"]) or "Tool event recorded"
+                else:
+                    label = item["event"].replace("_", " ").title()
+                    who = item["details"].get("specialist") or item["details"].get("agent_name")
+                    detail_text = who or "Workflow event"
+                with st.container(border=True):
+                    st.markdown(f"**{index + 1}. {label}**")
+                    st.caption(f"{detail_text} · {state.replace('_', ' ').title()} · {item['created_at']}")
+            if len(transitions) > len(visible_transitions):
+                st.caption(f"Showing {len(visible_transitions)} timeline stages from {len(transitions)} recorded events.")
+            with st.expander("Full recorded event details"):
+                st.dataframe([{"Time": item["created_at"], "Event": item["event"],
+                               "State": item.get("to_state") or item.get("from_state") or "event",
+                               "Details": str(item.get("details", {}))}
+                              for item in transitions], width="stretch", hide_index=True)
             coordination = [item for item in transitions if item["event"] in {
                 "supervisor_started", "supervisor_completed", "specialist_selected", "specialist_started",
                 "specialist_completed", "delegation_rejected", "tool_started", "tool_completed",

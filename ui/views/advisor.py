@@ -22,8 +22,13 @@ EXAMPLES = [
 ]
 
 
+def _set_suggested_prompt(prompt: str) -> None:
+    st.session_state["_suggested_prompt"] = prompt
+
+
 def render(store: MemoryStore, profile: dict) -> None:
     page_heading("AI Career Advisor", "Ask about your career path, saved plan, or learning questions.")
+    st.markdown("### Your learning companion")
     st.caption("Your completed chat turns are restored from this profile's local history. Gemini chat requires a configured API key; simple progress and next-step answers work offline.")
     profile_id = profile["profile_id"]
     try:
@@ -38,6 +43,8 @@ def render(store: MemoryStore, profile: dict) -> None:
     for item in history:
         with st.chat_message(item["role"]):
             st.markdown(item["content"])
+    if not history:
+        st.info(f"Welcome to Pathfinders. I can help you plan your {profile['target_career']} learning journey, explain your saved roadmap, and answer career learning questions.")
     execution = (None if os.getenv("CAREERPILOT_AGENT_MODE", "multi_agent").strip().casefold() == "single_agent"
                  else latest_agent_chat_execution(store, profile_id))
     if execution:
@@ -48,7 +55,7 @@ def render(store: MemoryStore, profile: dict) -> None:
             tools = list(dict.fromkeys(item.get("tool_name", "") for item in events
                                        if item["event"] == "tool_completed" and item.get("tool_name")))
             supervisor_ran = any(item["event"] == "supervisor_started" for item in events)
-            st.write("**Supervisor:** " + ("CareerPilot Supervisor" if supervisor_ran else "Not started"))
+            st.write("**Supervisor:** " + ("Pathfinders Advisor" if supervisor_ran else "Not started"))
             st.write("**Specialists:** " + (", ".join(selected) if selected else "None delegated"))
             st.write("**Tools used:** " + (", ".join(tools) if tools else "None recorded"))
             duration = execution.get("duration_seconds")
@@ -56,10 +63,15 @@ def render(store: MemoryStore, profile: dict) -> None:
             st.write(f"**Status:** {execution['status']} · **Retries:** {execution['retry_count']}{duration_text}")
             if events:
                 st.caption("Trace is derived from persisted workflow events; internal reasoning is not stored.")
-    with st.expander("Try an example prompt"):
-        for prompt in EXAMPLES:
-            st.write(f"• {prompt}")
-    prompt = st.chat_input("Ask CareerPilot about your next step…", disabled=st.session_state.get("chat_busy", False))
+    if not history:
+        prompt_columns = st.columns(3)
+        for column, example in zip(prompt_columns, EXAMPLES[:3]):
+            column.button(example, on_click=_set_suggested_prompt, args=(example,), use_container_width=True)
+    with st.expander("More example prompts"):
+        for example in EXAMPLES[3:]:
+            st.write(f"• {example}")
+    prompt = st.session_state.pop("_suggested_prompt", None)
+    prompt = prompt or st.chat_input("Ask Pathfinders about your next step…", disabled=st.session_state.get("chat_busy", False))
     if not prompt:
         clear_chat_submission()
         return
@@ -73,7 +85,7 @@ def render(store: MemoryStore, profile: dict) -> None:
         with st.chat_message("user"):
             st.markdown(prompt)
         with st.chat_message("assistant"):
-            with st.spinner("CareerPilot is working…"):
+            with st.spinner("Pathfinders is preparing your answer…"):
                 answer, used_model = send_chat_message(store, profile, prompt)
             st.markdown(answer)
             if not used_model:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 from datetime import datetime
@@ -14,6 +15,40 @@ from config import (CAREERPILOT_DB_PATH, CAREERPILOT_HISTORY_LIMIT, RESOURCES_PA
 from memory_store import MemoryStore, RecordNotFound, StorageUnavailable
 from tools import analyze_skills, calculate_match, normalize_skill
 from workflow import WorkflowService
+
+
+def preserve_verified_citations(answer: str, context: CareerPilotAgentContext) -> str:
+    """Keep citations tied to retrieved metadata, appending sources if the model omitted them."""
+    if not isinstance(answer, str) or not context.knowledge_advisor_used:
+        return answer
+    sources = [source for source in context.retrieved_sources
+               if source.get("source_url", "").startswith("https://") and
+               source.get("title") and source.get("source_name")]
+    verified_urls = {item["source_url"] for item in sources}
+
+    def clean_link(match: re.Match[str]) -> str:
+        label, url = match.group(1), match.group(2).rstrip(".,;")
+        return match.group(0) if url in verified_urls else label
+
+    answer = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", clean_link, answer)
+    answer = re.sub(r"(?<!\()https?://[^\s)\]>]+", lambda match: match.group(0)
+                    if match.group(0).rstrip(".,;") in verified_urls else "", answer)
+    existing = set(re.findall(
+        r"(?m)^\s*-\s*\[([^\]]+)\]\((https://[^)\s]+)\)\s*[\u2014\u2013-]\s*([^\r\n]+)$", answer))
+    missing = [item for item in sources if (item["title"], item["source_url"], item["source_name"]) not in existing]
+    if missing:
+        answer = answer.rstrip() + "\n\n**Retrieved sources**\n" + "\n".join(
+            f"- [{item['title']}]({item['source_url']}) {chr(0x2014)} {item['source_name']}" for item in missing)
+    return answer.strip()
+
+
+def _requires_cited_knowledge(prompt: str) -> bool:
+    """Route explicit knowledge-base/citation requests through the retrieval specialist."""
+    normalized = re.sub(r"\s+", " ", prompt.casefold())
+    return any(term in normalized for term in (
+        "knowledge base", "cite your sources", "cite sources", "citation", "citations",
+        "source url", "source urls", "source link", "source links", "with sources",
+    ))
 
 
 def create_store(path: str | None = None) -> MemoryStore:
@@ -118,6 +153,10 @@ async def _coordinated_agent_chat(store: MemoryStore, profile: dict[str, Any], c
                 career_requirements=list(career_data.get("required_skills", [])),
                 career_priorities=dict(career_data.get("skill_priorities", {})),
                 career_prerequisites=dict(career_data.get("skill_prerequisites", {})),
+                confirmed_acquired_skills=[
+                    item["skill"] for item in store.list_skill_progress(profile["profile_id"])
+                    if item.get("confirmed_acquired") is True
+                ],
             )
             hooks = _debug_hooks()
             agent_context.workflow_context["hooks"] = hooks
@@ -131,6 +170,8 @@ async def _coordinated_agent_chat(store: MemoryStore, profile: dict[str, Any], c
                 # Each bounded workflow retry is a fresh agent run with a fresh delegation budget.
                 agent_context.selected_specialists.clear()
                 agent_context.used_tools.clear()
+                agent_context.retrieved_sources.clear()
+                agent_context.knowledge_advisor_used = False
                 workflow_summary = {
                     "workflow_type": workflow_context.workflow_type,
                     "workflow_purpose": workflow_context.workflow_purpose,
@@ -139,9 +180,25 @@ async def _coordinated_agent_chat(store: MemoryStore, profile: dict[str, Any], c
                 }
                 agent_context.workflow_context["summary"] = workflow_summary
                 agent_context.event_callback = lambda event, details: record_event(event, **details)
-                result = await Runner.run(team.supervisor, prompt_text, context=agent_context,
-                                          max_turns=4, hooks=hooks)
-                answer = result.final_output
+                if _requires_cited_knowledge(prompt):
+                    # Explicit citations are a retrieval requirement; skip the supervisor's discretionary
+                    # delegation choice while still using the same bounded specialist and tool hooks.
+                    agent_context.selected_specialists.append("knowledge_advisor")
+                    agent_context.record("specialist_selected", specialist="knowledge_advisor")
+                    agent_context.record("specialist_started", specialist="knowledge_advisor")
+                    try:
+                        result = await Runner.run(
+                            team.specialists["knowledge_advisor"], prompt_text, context=agent_context,
+                            max_turns=3, hooks=hooks)
+                        agent_context.record("specialist_completed", specialist="knowledge_advisor", status="completed")
+                    except Exception as exc:
+                        agent_context.record("specialist_completed", specialist="knowledge_advisor",
+                                             status="failed", error_type=type(exc).__name__)
+                        raise
+                else:
+                    result = await Runner.run(team.supervisor, prompt_text, context=agent_context,
+                                              max_turns=4, hooks=hooks)
+                answer = preserve_verified_citations(result.final_output, agent_context)
                 if not isinstance(answer, str) or not answer.strip() or len(answer) > 16000:
                     raise ValueError("Supervisor returned an empty or invalid response.")
                 return answer.strip()
@@ -257,7 +314,7 @@ def safe_error(exc: BaseException) -> tuple[str, str | None]:
     if isinstance(exc, RecordNotFound):
         return "That saved record is unavailable for this profile.", "Refresh the page or select the correct local profile."
     if isinstance(exc, StorageUnavailable):
-        return "CareerPilot could not read or write its local database.", "Close other processes using this database and check that its folder is writable."
+        return "Pathfinders could not read or write its local database.", "Close other processes using this database and check that its folder is writable."
     if "ratelimit" in name or getattr(exc, "status_code", None) == 429:
         return "Gemini is temporarily rate limited.", "Wait briefly and try again; saved roadmaps and progress remain available."
     if "timeout" in name or isinstance(exc, TimeoutError):

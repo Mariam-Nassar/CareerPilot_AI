@@ -1,0 +1,13 @@
+@media (min-width: 761px) {
+  .hero-art .skill-float {
+    right: 22px;
+  }
+}
+
+.hero-art .skill-float > div {
+  min-width: max-content;
+}
+
+.hero-art .skill-float strong {
+  white-space: nowrap;
+}

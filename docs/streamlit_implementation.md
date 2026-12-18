@@ -58,7 +58,7 @@ The chat UI uses `st.chat_input` once per submitted event. A session fingerprint
 
 Career analysis runs through `WorkflowService.start_analysis`; the UI does not reproduce coverage or roadmap logic. The workflow callback displays each actual persisted state. Gemini explanations are explicit and separate, preserving the deterministic saved roadmap if the model/MCP/RAG service fails. Conversational chat delegates to the existing `_chat_turn` persistence behavior, which commits only successful visible answers. Local deterministic chat routing remains available without credentials.
 
-RAG keeps the existing Chroma collection, MiniLM embeddings, `search_career_knowledge` tool, career metadata filter, distance cutoff, and source metadata. The app does not weaken source attribution or fabricate links. `INSTRUCTIONS` now tells the model that a future roadmap prerequisite is planned, not already learned; it must distinguish profile skills, confirmed skills, and completed/planned roadmap steps.
+RAG retains the MiniLM model, `search_career_knowledge` tool, career filter, distance cutoff, and source metadata using the SQLite vector index. Chroma is not in the production runtime. The app does not weaken source attribution or fabricate links. `INSTRUCTIONS` now tells the model that a future roadmap prerequisite is planned, not already learned; it must distinguish profile skills, confirmed skills, and completed/planned roadmap steps.
 
 Progress updates use `MemoryStore.update_progress`. Selecting `completed` records a learning-step status. A separate unchecked-by-default confirmation is required before the step is added to current profile skills. Confirmed acquired skills are read from the pre-existing `skill_progress.confirmed_acquired` records, so a skill such as Git can remain visible after it is no longer a missing step in the active roadmap. No historical timestamp series or missing historical completions are fabricated.
 
@@ -66,7 +66,7 @@ Resources are loaded from `data/resources.json`, joined with the selected profil
 
 ## Errors and security
 
-Missing Gemini configuration disables model-only actions but leaves deterministic analysis, progress, and saved records usable. Rate limits, timeouts, SQLite/storage errors, and generic service failures receive safe actionable UI copy; raw provider messages, authorization headers, credentials, and tracebacks are not displayed. The existing database's additive v1-to-v2 workflow migration is unchanged. `.env`, SQLite DBs, backup files, generated Chroma indexes, and virtual environments remain Git-ignored.
+Missing Gemini configuration disables model-only actions but leaves deterministic analysis, progress, and saved records usable. Rate limits, timeouts, SQLite/storage errors, and generic service failures receive safe actionable UI copy; raw provider messages, authorization headers, credentials, and tracebacks are not displayed. The existing database's additive v1-to-v2 workflow migration is unchanged. `.env`, SQLite DBs, backup files, legacy vector indexes, and virtual environments remain Git-ignored.
 
 This is a local single-user course demo, not a production public web application. Future deployment requires authentication and authorization, per-user database isolation, managed secret injection, persistent storage and backups, TLS/host configuration, operational monitoring, request limits, and a managed execution queue for long operations. Do not bind to `0.0.0.0` or publish the current app as a multi-user service.
 

@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: pathfinders
+    runtime: docker
+    plan: standard
+    numInstances: 1
+    healthCheckPath: /api/health
+    disk:
+      name: pathfinders-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: PATHFINDERS_ACCOUNT_AUTH
+        value: "1"
+      - key: PATHFINDERS_SESSION_COOKIE_SECURE
+        value: "1"
+      - key: PATHFINDERS_DEPLOYMENT_SECURITY_APPROVED
+        value: "0"
+      - key: PATHFINDERS_CORS_ORIGINS
+        value: ""
+      - key: CAREERPILOT_HISTORY_LIMIT
+        value: "8"
+      - key: CAREERPILOT_RAG_TOP_K
+        value: "4"
