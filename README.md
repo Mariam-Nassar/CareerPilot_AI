@@ -4,6 +4,10 @@
 
 ![Pathfinders logo](assets/pathfinders_logo.svg)
 
+> **Docker release verification (2026-12-18):** Windows and Linux clean frontend installs/builds pass after removing direct Windows-only native bindings. The rebuilt Docker image passed isolated account/session, persistence, MiniLM RAG, Gemini, MCP, and original custom-tool checks. Public exposure remains blocked by the security approval gate; details and measured image/memory are in [deployment guide](docs/deployment.md#docker-cross-platform-verification-2026-12-18).
+
+
+
 Pathfinders is a career advisory demo for students and recent graduates. It compares a user's skills with a small curated starter list for AI Engineer, Data Scientist, or Data Analyst, calculates coverage, and suggests an ordered learning plan. Stage 4 adds a local Streamlit interface while preserving the terminal app. See [docs/streamlit_implementation.md](docs/streamlit_implementation.md).
 
 ## Problem and intended users
@@ -144,7 +148,7 @@ RAG tests include offline document/chunk/source checks, a SQLite vector-store fi
 - Original agent workflow: a live repeat exercised Filesystem MCP and all four custom tools, but Gemini returned `InternalServerError` after those tools; the workflow is retryable and the deterministic roadmap remains saved. An earlier successful 7-turn workflow remains part of the verified project history.
 - Browser: development (`http://127.0.0.1:5173`) and production-build (`http://127.0.0.1:8001`) flows passed landing, signup, onboarding, roadmap/dashboard, all workspace pages, settings, logout and login restoration. Light/dark toggle and landing/signup layouts at 1440, 768 and 390 pixels passed.
 - Frontend: **4 tests passed**, lint, typecheck, optimized build and `npm audit --omit=dev` passed (zero findings). Python `pip check`, compilation of 45 source files and `git diff --check` passed.
-- Security: fresh `pip-audit -r requirements-prod.txt` found no known vulnerabilities. Production requirements omit ChromaDB and orjson; local Chroma files were preserved. Public deployment remains blocked because the Docker Linux engine is unavailable and no reviewed $0 host offers both compatible Docker compute and durable storage.
+- Security: fresh `pip-audit -r requirements-prod.txt` found no known vulnerabilities. Production requirements omit ChromaDB and orjson; local Chroma files were preserved. Public deployment remains blocked by the explicit security gate; Docker has now passed on the Linux engine. A temporary free HTTPS demo tunnel is a candidate, but has not been enabled or HTTPS-acceptance-tested.
 
 For a production frontend build, from `frontend` run `npm ci; npm run build`; from the project root run `python -m uvicorn api.main:app --host 127.0.0.1 --port 8000`. Open `http://127.0.0.1:8000`. For Vite development, run the backend on port 8000 and `npm run dev -- --host 127.0.0.1` from `frontend`; open `http://127.0.0.1:5173`. Set `CAREERPILOT_DB_PATH` to an external temporary path for synthetic demonstrations. Keep `PATHFINDERS_DEPLOYMENT_SECURITY_APPROVED=0`; do not expose a public tunnel.
 

@@ -2,6 +2,10 @@
 
 Verification date: 2026-12-18. No public deployment, tunnel, account, or paid service was created. `PATHFINDERS_DEPLOYMENT_SECURITY_APPROVED=0` remains in place.
 
+## Docker update ? 2026-12-18
+
+The Linux engine is now available. Cross-platform npm dependencies and Docker runtime cache permissions were fixed. The Docker build completed; Linux npm ci and production build passed. An isolated container passed account/profile ownership, session/restart persistence, RAG indexing/retrieval, Gemini, MCP, and original custom-tool acceptance. See the deployment guide. The prior statement that the Docker engine was unavailable is historical. The public security gate remains closed, and no public URL has been created.
+
 ## Final release changes
 
 The active RAG index now uses a local SQLite exact-cosine vector store and real `all-MiniLM-L6-v2` ONNX embeddings. It retains Markdown chunking, 384-dimensional normalized vectors, career filtering, distance thresholding, source metadata, and the `search_career_knowledge` Agents SDK tool. The production manifest removes ChromaDB and the orjson dependency path. The old local Chroma database and model cache were not deleted. See [rag_implementation.md](rag_implementation.md).
@@ -79,6 +83,6 @@ Final checks:
 - Real RAG: production index contains 3 documents / 34 chunks; finite normalized 384D vectors; repeated index stable; restart persistence, semantic retrieval for 3 careers, filtering, sources, and unrelated rejection passed.
 - Browser: dev and production SPA authentication/navigation paths passed; theme and responsive landing/signup checks passed.
 - Live Gemini: supported career citation queries called RAG and matched source URLs to retrieved tool metadata; unrelated citations were absent. The final skill-analysis regression executed MCP and all four tools but provider `InternalServerError` prevented final explanation output; the deterministic roadmap was preserved.
-- Docker: not run because the Linux engine is unavailable.
+- Docker at the earlier review: not run because the Linux engine was then unavailable. The engine is now available and the Docker build/acceptance results above supersede that snapshot.
 
 The opt-in pytest skip is intentional; live Gemini was exercised separately. No credentials were printed or included in these materials.

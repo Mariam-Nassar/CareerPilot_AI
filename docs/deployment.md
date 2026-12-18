@@ -1,14 +1,27 @@
 # Deployment guide
 
-This guide describes the prepared Docker/Render deployment for Pathfinders. **Public deployment is currently blocked** until the Python dependency security audit is clean (see [Stage 7 findings](stage7_final_polish_and_deployment.md#security-review-and-unresolved-gate)). No hosting account was accessed, service was created, or payment made.
+This guide describes the verified local Docker image and remaining public-release options. The production dependency audit is clean, but PATHFINDERS_DEPLOYMENT_SECURITY_APPROVED=0 remains enforced because no external HTTPS deployment has been configured or acceptance-tested. No public URL or cloud service was created.
 
-## Zero-budget hosting decision (checked December 17, 2026)
 
-No reviewed $0 host meets the complete requirement while preserving the account database and local MiniLM vector index on durable storage. Hugging Face documents a 2-vCPU/16-GB CPU Basic runtime, but Docker/Gradio compute Spaces require a PRO/Team/Enterprise subscription, protected visibility is paid, and the default 50-GB disk is not persistent. Static Spaces are free but cannot run this FastAPI/MCP backend. [Hugging Face Spaces overview](https://huggingface.co/docs/hub/spaces-overview), [Space management and plan requirement](https://huggingface.co/docs/huggingface_hub/main/en/guides/manage-spaces).
+## Docker cross-platform verification (2026-12-18)
 
-Render supports FastAPI/Docker, secrets and TLS, but Free web services have ephemeral filesystems, lose SQLite/index files on restart/redeploy/idle spin-down, and sleep after 15 minutes (roughly one minute cold start). Free Postgres expires after 30 days and would not preserve the SQLite vector index beyond 30 days; persistent disks require paid compute. [Render free limits](https://render.com/docs/free), [persistent disks](https://render.com/docs/disks), [Render service types](https://render.com/docs/service-types).
+The Linux build failure was caused by explicit Windows-only dev dependencies @oxlint/binding-win32-x64-msvc and lightningcss-win32-x64-msvc in frontend/package.json. Removed those direct platform packages while retaining Oxlint; its platform bindings remain optional dependencies. Regenerated package-lock.json. Clean npm ci, Oxlint, Vitest (4 tests), TypeScript, and Vite production build pass on Windows. The Linux Docker build also completed npm ci and npm run build.
 
-Therefore the decision is **local production demonstration**, not public or private hosted deployment. No account or paid service was created.
+The first isolated container run exposed root-owned /var/data/home and Hugging Face cache directories. The Dockerfile now assigns /var/data recursively to the non-root runtime user. The rebuilt image successfully indexed 3 curated documents into 34 real MiniLM chunks. Every vector was finite, normalized, and 384D; career-filtered semantic searches returned sourced results for all three paths and no results for an unrelated question.
+
+Container acceptance used only the named synthetic volume pathfinders-final-acceptance-data, not the local profile database. Registration, login after restart, profile persistence, session persistence, logout invalidation, and cross-account profile denial passed. Gemini completed a citation-backed AI Engineer RAG response and a skill-analysis run; Filesystem MCP started read-only, and the run called the four original custom tools. The vector database survived container restart. Observed memory was 84 MiB idle and 241 MiB after model/agent activity; image size was 810,575,415 bytes (about 773 MiB).
+
+Docker's SecretsUsedInArgOrEnv warning for PATHFINDERS_ACCOUNT_AUTH=1 is a heuristic false positive: this is a Boolean feature flag, not credential material. The Gemini key was supplied at container runtime from the ignored local env file; it is not in the image environment, image filesystem, or build context. The image remains configured to refuse public startup while PATHFINDERS_DEPLOYMENT_SECURITY_APPROVED=0; that gate has not been changed.
+
+## Zero-budget hosting decision (checked December 18, 2026)
+
+Hugging Face Spaces Docker compute requires a paid plan; its default disk is not persistent. Render Free supports Docker, FastAPI, environment secrets, and managed TLS, but its local filesystem is ephemeral, it spins down after 15 idle minutes, and Free Postgres expires after 30 days. [Hugging Face Spaces](https://huggingface.co/docs/hub/spaces-overview), [Render free limits](https://render.com/docs/free), [Render disks](https://render.com/docs/disks).
+
+Oracle Always Free is a possible VM route with up to 2 OCPUs/12 GB RAM and 200 GB total block-volume storage, but it requires payment-method verification, capacity may be unavailable, and very idle instances can be reclaimed. Its account and availability are not verified here. [Oracle Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm), [signup requirements](https://docs.oracle.com/en-us/iaas/Content/GSG/Tasks/signingup_topic-Sign_Up_for_Free_Oracle_Cloud_Promotion.htm).
+
+For a short instructor demo, Tailscale Funnel is a potential  HTTPS sharing path from the local Docker host; the instructor does not need Tailscale, but the host and Funnel must stay online. Funnel is intended for temporary sharing and anyone with its URL can reach the app, so application account authentication remains required. Cloudflare Quick Tunnels also provide temporary HTTPS URLs, but their hostnames change and Cloudflare documents them for testing/development. [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel), [Tailscale plans](https://tailscale.com/pricing), [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). Neither tunnel has been activated.
+
+No public URL exists yet. Do not set the security approval flag or start a public tunnel until the instructor-demo data policy, secure-cookie/HTTPS origin behavior, and the intended hosting path are approved and verified.
 
 ## Architecture and provider
 

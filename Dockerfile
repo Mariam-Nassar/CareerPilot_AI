@@ -28,7 +28,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --create-home --home-dir /home/pathfinders pathfinders \
     && mkdir -p /var/data/home /var/data/cache/huggingface \
-    && chown pathfinders:pathfinders /var/data
+    && chown -R pathfinders:pathfinders /var/data
 COPY requirements-prod.txt ./
 RUN pip install --no-cache-dir -r requirements-prod.txt
 COPY --from=mcp-runtime /usr/local/ /usr/local/
