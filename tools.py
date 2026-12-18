@@ -68,7 +68,8 @@ def calculate_match(matched_skills: list[str], total_required_skills: int) -> di
 
 def generate_roadmap(missing_skills: list[str], experience_level: str,
                      skill_priorities: dict[str, str],
-                     skill_prerequisites: dict[str, list[str]]) -> dict[str, Any]:
+                     skill_prerequisites: dict[str, list[str]], *,
+                     include_resources: bool = True) -> dict[str, Any]:
     """Order missing skills by prerequisites, priority, and experience level."""
     if not isinstance(missing_skills, list) or not all(isinstance(s, str) for s in missing_skills):
         raise TypeError("missing_skills must be a list of strings.")
@@ -95,10 +96,10 @@ def generate_roadmap(missing_skills: list[str], experience_level: str,
         "intermediate": "Strengthen practical ability by building a focused project.",
         "advanced": "Study deeper methods and apply the skill in a realistic, well-documented project.",
     }
-    resources = load_json(RESOURCES_PATH).get("resources", [])
+    resources = load_json(RESOURCES_PATH).get("resources", []) if include_resources else []
     steps = []
     for number, skill in enumerate(ordered, start=1):
-        resource = next((r for r in resources if normalize_skill(r.get("skill", "")) == normalize_skill(skill)), None)
+        resource = next((r for r in resources if normalize_skill(r.get("skill", "")) == normalize_skill(skill)), None) if include_resources else None
         steps.append({"step": number, "skill": skill, "priority": skill_priorities.get(skill, "medium"),
                       "objective": objectives[level],
                       "practice_activity": f"Create a small portfolio exercise that uses {skill} and explain your choices.",

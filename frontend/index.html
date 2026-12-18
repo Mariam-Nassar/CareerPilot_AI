@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link id="app-favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#F0FDF4" />
+    <meta name="description" content="Pathfinders — AI-Powered Career Development Platform. Find your path. Build your future." />
+    <title>Pathfinders · Build your future</title>
+    <script>
+      (() => {
+        let saved = null;
+        try { saved = localStorage.getItem('pathfinders.theme'); } catch {}
+        const theme = saved === 'light' || saved === 'dark'
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+        const icon = document.getElementById('app-favicon');
+        if (icon && theme === 'dark') icon.href = '/favicon_dark.svg';
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

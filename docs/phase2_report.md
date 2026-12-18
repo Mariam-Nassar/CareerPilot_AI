@@ -1,12 +1,12 @@
-# CareerPilot AI — Phase 2 Report
+# Pathfinders — Phase 2 Report
 
 ## Executive summary
 
-CareerPilot is a single-agent terminal prototype that helps learners compare their skills with three curated technology career profiles. Its deterministic Python tools perform skill normalization, coverage calculation, prerequisite-aware roadmap generation, and resource lookup. Filesystem MCP is configured to retrieve career data from a read-only, data-only directory.
+Pathfinders is a single-agent terminal prototype that helps learners compare their skills with three curated technology career profiles. Its deterministic Python tools perform skill normalization, coverage calculation, prerequisite-aware roadmap generation, and resource lookup. Filesystem MCP is configured to retrieve career data from a read-only, data-only directory.
 
 ## Problem statement and solution
 
-Students may need help translating a career interest into learnable skills and practical next actions. CareerPilot provides a transparent starter comparison and roadmap. The starter lists are educational examples, not universal or verified current hiring requirements.
+Students may need help translating a career interest into learnable skills and practical next actions. Pathfinders provides a transparent starter comparison and roadmap. The starter lists are educational examples, not universal or verified current hiring requirements.
 
 ## Phase 2 objectives and implemented features
 
